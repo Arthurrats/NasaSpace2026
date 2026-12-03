@@ -1,8 +1,10 @@
+from csv import writer
 from functools import lru_cache, partial
 from hashlib import sha256
+from io import StringIO
 
 import pandas as pd
-from flask import Response, abort, jsonify, request
+from flask import Response, abort, jsonify, request, stream_with_context
 
 from ..analysis.activity import SOUTH_AMERICA
 from ..analysis.metrics import period_windows
@@ -98,6 +100,40 @@ def requested_heat_metric():
     if metric not in HEAT_REFERENCE:
         abort(400, description="Métrica da camada de calor inválida.")
     return metric
+
+
+@api.get("/map/export.csv")
+def export_map():
+    dates = requested_dates()
+    bounds = requested_map_bbox()
+    clip = requested_map_bbox(None, allow_wrap=False, parameter="clip")
+    territory = requested_territory()
+    sources = map_file_sources(dates, *map_sources())
+    if any(revision[1] is None for _, _, _, revision in sources):
+        abort(503, description="O arquivo de dados solicitado não está disponível.")
+
+    def rows():
+        buffer = StringIO(newline="")
+        csv = writer(buffer, delimiter=";")
+        csv.writerow(["data_utc", "sensor", "pais", "longitude", "latitude", "frp_mw", "confianca"])
+        yield "\ufeff" + buffer.getvalue()
+        for sensor, country, _, chunk in observations_in_window(sources, bounds, dates, clip, territory):
+            fields = chunk[["acq_date", "longitude", "latitude", "frp", "level"]]
+            for offset in range(0, len(fields), 4096):
+                buffer.seek(0)
+                buffer.truncate()
+                for date, lng, lat, frp, level in fields.iloc[offset:offset + 4096].itertuples(index=False, name=None):
+                    csv.writerow([
+                        date.date().isoformat(), sensor.upper(), country,
+                        str(lng).replace(".", ","), str(lat).replace(".", ","),
+                        str(frp).replace(".", ",") if pd.notna(frp) else "", LEVEL_NAMES[level],
+                    ])
+                yield buffer.getvalue()
+
+    return Response(stream_with_context(rows()), content_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="previa-focos.csv"',
+        "Cache-Control": "no-store",
+    })
 
 
 @api.get("/map/foci")

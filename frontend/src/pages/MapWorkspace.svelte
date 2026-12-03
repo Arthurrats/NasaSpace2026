@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { ArrowDown, ChevronDown, Crosshair, MapPin, SlidersHorizontal, X } from '@lucide/svelte';
+  import { ChevronDown, Crosshair, Download, MapPin, SlidersHorizontal, X } from '@lucide/svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import FireMap from '../features/fire-monitoring/components/FireMap.svelte';
   import MapLegend from '../features/fire-monitoring/components/MapLegend.svelte';
@@ -13,7 +13,7 @@
   import { countries, regions } from '../features/fire-monitoring/data/demo.js';
   import { mapCopy as copy } from '../content/platform.js';
 
-  let { timelineOnly = false, embedded = false, onViewIndicators } = $props();
+  let { timelineOnly = false } = $props();
   const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
   let host = $state();
   let provider;
@@ -52,6 +52,7 @@
   let viewport;
   let points = $state([]);
   let total = $state(0);
+  let exportUrl = $state('');
   let loading = $state(true);
   let dataError = $state(false);
   let tileError = $state(false);
@@ -131,13 +132,14 @@
     try {
       const result = await loadTileLayer(bounds, filters, controller.signal);
       if (controller.signal.aborted) return;
-      if (!result.version || result.version !== displayedVersion) {
+      if (!result.version || result.version !== displayedVersion || points.tileQuery !== result.points.tileQuery) {
         if (points.tileQuery !== result.points.tileQuery) tileError = false;
         points = result.points;
         total = result.total;
         provider?.show(result.points, mode);
         displayedVersion = result.version;
       }
+      exportUrl = result.exportUrl;
       lastQuery = query;
       lastLoadedAt = performance.now();
     } catch {
@@ -147,6 +149,7 @@
       lastQuery = undefined;
       points = [];
       total = 0;
+      exportUrl = '';
       displayedVersion = undefined;
       provider?.show([], mode);
       dataError = true;
@@ -260,6 +263,7 @@
     displayedVersion = undefined;
     points = [];
     total = 0;
+    exportUrl = '';
     tileError = false;
     provider?.show([], mode);
   }
@@ -299,7 +303,7 @@
     if (!timelineOnly) locate(false);
     if (key) {
       createGoogleMap(host, key, bounds => {
-        if (active && !providerError && !territory) update(bounds, 150);
+        if (active && !providerError && !territory) update(bounds, 150, !loading);
       }, fallback, reportTileError, trackTile).then(map => {
         if (!active || providerError) { map.destroy(); return; }
         provider = map;
@@ -323,15 +327,13 @@
   });
 </script>
 
-<section class="workspace" class:embedded aria-labelledby="workspace-title">
+<section class="workspace" aria-labelledby="workspace-title">
   <header class="workspace-heading">
-    {#if embedded}
-      <h2 id="workspace-title">Mapa de focos</h2>
-    {:else}
-      <h1 id="workspace-title">{timelineOnly ? 'Timelapse' : 'Mapa de focos'}</h1>
-    {/if}
-    {#if onViewIndicators}
-      <button type="button" class="button button-outline" onclick={onViewIndicators}>Ver indicadores <ArrowDown size={17} aria-hidden="true" /></button>
+    <h1 id="workspace-title">{timelineOnly ? 'Timelapse' : 'Mapa de focos'}</h1>
+    {#if !timelineOnly && exportUrl && !loading && !dataError}
+      <a class="button button-outline" href={exportUrl} download="previa-focos.csv">
+        <Download size={16} aria-hidden="true" /> Exportar recorte em CSV
+      </a>
     {/if}
   </header>
   {#if !timelineOnly}
@@ -477,14 +479,12 @@
 <style>
   .workspace { min-height: 100%; display: flex; flex-direction: column; gap: 12px; padding: var(--workspace-inset); }
   .workspace-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  h1, .embedded h2 { font: 700 var(--workspace-heading)/1 var(--heading); }
-  .workspace.embedded { min-height: 0; padding: var(--workspace-inset) 0 0; }
+  h1 { font: 700 var(--workspace-heading)/1 var(--heading); }
   .map-controls { display: flex; flex-wrap: wrap; align-items: start; gap: 10px; }
   .map-search { flex: 1 1 18rem; min-width: 0; }
   .map-scale { flex: none; border-color: var(--accent-border); }
   .map-scale :global(.map-legend) { padding: 10px 14px; border-top: 0; font-size: .86rem; }
   .map { position: relative; flex: 1; min-height: clamp(340px, 53svh, 580px); overflow: hidden; border-color: var(--accent-border); isolation: isolate; }
-  .embedded .map { flex: none; height: clamp(350px, 56svh, 640px); }
   .map-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px 18px; }
   .map-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: .8rem; }
   .map-meta a { text-decoration: underline; text-underline-offset: 2px; }
@@ -511,7 +511,6 @@
   .status span { color: var(--muted); font-weight: 400; }
   @media (max-width: 540px) {
     .map { min-height: 320px; }
-    .embedded .map { height: 350px; }
     .workspace-heading :global(.button) { padding-inline: 10px; }
   }
 </style>

@@ -12,12 +12,32 @@ export function normalizePlaceQuery(value) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
-const countries = codes.map(([code, , numericId]) => {
+const countries = codes.map(([code, iso3, numericId]) => {
   const name = names.of(code);
   const englishName = englishNames.of(code);
-  return { id: 'country-' + code, kind: 'country', code, numericId, name, englishName, label: labels.country,
+  return { id: 'country-' + code, kind: 'country', code, iso3, numericId, name, englishName, label: labels.country,
     searchNames: [name, englishName, code].map(normalizePlaceQuery) };
 });
+const countryByIso3 = new Map(countries.map(country => [country.iso3, country]));
+
+export function countryName(iso3) {
+  return countryByIso3.get(iso3)?.name;
+}
+
+export function countryCode(iso3) {
+  return countryByIso3.get(iso3)?.code;
+}
+
+export function loadCountryTerritory(iso3, signal) {
+  const country = countryByIso3.get(iso3);
+  return country ? loadTerritory(country, signal) : Promise.resolve(null);
+}
+
+export function rectangularArea([[west, south], [east, north]]) {
+  const radians = Math.PI / 180;
+  return earthRadiusKm ** 2 * (east - west) * radians *
+    (Math.sin(north * radians) - Math.sin(south * radians));
+}
 
 export function matchCountries(query) {
   const term = normalizePlaceQuery(query);
@@ -35,20 +55,21 @@ function remember(cache, key, value, limit) {
   if (cache.size > limit) cache.delete(cache.keys().next().value);
 }
 
-export function cachedSuggestions(query) {
-  return suggestionCache.get(normalizePlaceQuery(query));
+export function cachedSuggestions(query, kind) {
+  return suggestionCache.get([kind, normalizePlaceQuery(query)].join(':'));
 }
 
-export async function autocompleteTerritories(query, signal) {
-  const matches = await searchTerritories(query, signal);
+export async function autocompleteTerritories(query, signal, kind) {
+  const matches = await searchTerritories(query, signal, kind ? [kind] : undefined);
   signal.throwIfAborted();
-  remember(suggestionCache, normalizePlaceQuery(query), matches, 80);
+  remember(suggestionCache, [kind, normalizePlaceQuery(query)].join(':'), matches, 80);
   return matches;
 }
 
-export function rankTerritories(query, remote) {
+export function rankTerritories(query, remote, kind) {
   const term = normalizePlaceQuery(query);
-  const matches = new Map([...remote, ...matchCountries(query)].map(place => [place.id, place]));
+  const local = !kind || kind === 'country' ? matchCountries(query) : [];
+  const matches = new Map([...remote.filter(place => !kind || place.kind === kind), ...local].map(place => [place.id, place]));
   const rank = ({ name, searchNames = [normalizePlaceQuery(name)] }) => {
     if (searchNames.includes(term)) return 2;
     return Number(searchNames.some(name => name.startsWith(term)));
@@ -82,7 +103,7 @@ export async function searchTerritories(query, signal, layers = Object.keys(labe
       [...new Set([place.type === 'city' ? place.state : '', country])].filter(Boolean).join(', ');
     const id = place.type === 'country' && place.countrycode ? 'country-' + place.countrycode : 'osm-' + place.osm_id;
     if (!matches.has(id)) {
-      matches.set(id, { id, kind: place.type, name, label: labels[place.type], context, osmId: place.osm_id });
+      matches.set(id, { id, kind: place.type, name, label: labels[place.type], context, code: place.countrycode, osmId: place.osm_id });
     }
   }
   return [...matches.values()];

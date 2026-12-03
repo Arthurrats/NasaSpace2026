@@ -44,7 +44,7 @@ export function queueTile(url, show, fail, changePending) {
           const blob = await response.blob();
           if (controller.signal.aborted) return;
           objectUrl = URL.createObjectURL(blob);
-          show(objectUrl);
+          show(objectUrl, blob);
           return;
         } catch {
           if (controller.signal.aborted) return;

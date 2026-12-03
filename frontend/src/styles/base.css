@@ -8,25 +8,81 @@
   font-synthesis: none;
 }
 
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; }
-html { scroll-behavior: smooth; }
-html::-webkit-scrollbar, body::-webkit-scrollbar, main::-webkit-scrollbar { width: 10px; }
-html::-webkit-scrollbar-track, body::-webkit-scrollbar-track, main::-webkit-scrollbar-track { background: var(--surface); }
-html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb, main::-webkit-scrollbar-thumb {
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+main::-webkit-scrollbar {
+  width: 10px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+main::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+main::-webkit-scrollbar-thumb {
   border: 2px solid var(--surface);
   border-radius: 999px;
   background: var(--accent);
 }
-html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover, main::-webkit-scrollbar-thumb:hover { background: var(--indicator); }
-a { color: inherit; text-decoration: none; }
-button, select { font: inherit; cursor: pointer; }
-button, select, a { -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 2px solid var(--indicator); outline-offset: 4px; }
-h1, h2, p { margin: 0; }
-svg { flex: none; vertical-align: middle; }
 
-.sr-only, .skip-link:not(:focus) {
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+main::-webkit-scrollbar-thumb:hover {
+  background: var(--indicator);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+select {
+  font: inherit;
+  cursor: pointer;
+}
+
+button,
+select,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--indicator);
+  outline-offset: 4px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+svg {
+  flex: none;
+  vertical-align: middle;
+}
+
+.sr-only,
+.skip-link:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -37,5 +93,11 @@ svg { flex: none; vertical-align: middle; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

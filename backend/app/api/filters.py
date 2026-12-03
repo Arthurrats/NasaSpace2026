@@ -1,9 +1,12 @@
 import re
+from math import isfinite
 
 import pandas as pd
 from flask import abort, request
 
-from ..data.archive import COUNTRIES, FILE_PREFIX, filter_dates, load_file
+from ..analysis.metrics import valid_frp
+from ..data.archive import COUNTRIES, FILE_PREFIX, dataset_revision, filter_dates, load_file
+from ..maps.brazil_states import get_state, states_revision
 
 
 def requested_dates() -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
@@ -25,9 +28,36 @@ def requested_dates() -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
     return start, end
 
 
-def query_frame() -> pd.DataFrame:
+def query_dataset_revision() -> tuple:
+    if request.args.get("state") is not None:
+        return dataset_revision(), states_revision()
+    return dataset_revision()
+
+
+def requested_state():
+    return get_state(request.args.get("state"))
+
+
+def query_frame(territory=None) -> pd.DataFrame:
     sensors, countries = map_sources()
+    state = requested_state()
+    if state:
+        if "Brazil" not in countries:
+            abort(400, description="O filtro state exige country=brasil ou all.")
+        countries = ("Brazil",)
     dates = requested_dates()
+    daynight = request.args.get("daynight")
+    if daynight is not None and daynight not in ("day", "night"):
+        abort(400, description="daynight deve ser day ou night.")
+    raw_frp = request.args.get("min_frp_mw")
+    minimum_frp = None
+    if raw_frp is not None:
+        try:
+            minimum_frp = float(raw_frp)
+        except ValueError:
+            abort(400, description="min_frp_mw deve ser um número finito maior ou igual a zero.")
+        if not isfinite(minimum_frp) or minimum_frp < 0:
+            abort(400, description="min_frp_mw deve ser um número finito maior ou igual a zero.")
     bbox = requested_map_bbox(None) if request.args.get("bbox") else None
     frames = [filter_dates(load_file(kind, name), *dates) for kind in sensors for name in countries]
     frame = pd.concat(frames, ignore_index=True)
@@ -35,6 +65,17 @@ def query_frame() -> pd.DataFrame:
         west, south, east, north = bbox
         longitude = frame["longitude"].between(west, east) if west <= east else (frame["longitude"] >= west) | (frame["longitude"] <= east)
         frame = frame.loc[longitude & frame["latitude"].between(south, north)]
+    if territory is not None and not frame.empty:
+        frame = frame.loc[territory.covers(frame["longitude"], frame["latitude"])]
+    if state is not None and not frame.empty:
+        boundary = state[1]
+        west, south, east, north = boundary.bounds
+        frame = frame.loc[frame["longitude"].between(west, east) & frame["latitude"].between(south, north)]
+        frame = frame.loc[boundary.covers(frame["longitude"], frame["latitude"])]
+    if daynight is not None:
+        frame = frame.loc[frame["daynight"].astype("string").str.strip().str.upper() == daynight[0].upper()]
+    if minimum_frp is not None:
+        frame = frame.loc[valid_frp(frame["frp"]).ge(minimum_frp)]
     return frame
 
 

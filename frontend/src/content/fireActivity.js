@@ -1,13 +1,4 @@
-export const activityCopy = {
-  forecast: {
-    title: 'Previsor',
-    description: 'Explore a projeção de focos ativos a partir do histórico de detecções por satélite.',
-    series: 'Projeção diária de detecções',
-    seriesMethod: 'Cada estimativa usa a média das últimas quatro ocorrências do mesmo dia da semana. A faixa empírica usa os percentis 10 e 90 dos erros em simulações no próprio histórico.',
-    season: 'Mapa da projeção sazonal',
-    seasonMethod: 'A projeção repete, para cada mês do ciclo seguinte, a contagem e a distribuição espacial do mesmo mês do ano de referência. Focos muito próximos podem se sobrepor no mapa.',
-    empty: 'Sem detecções registradas no recorte para calcular a projeção.',
-  },
+export const calendarCopy = {
   calendar: {
     title: 'Calendário',
     description: 'Explore a atividade histórica de queima, os dias de pico e os meses com mais focos na sua área de interesse.',
@@ -30,7 +21,6 @@ export const activityCopy = {
   loading: 'Consultando o histórico de focos…',
   failure: 'Não foi possível consultar o histórico de focos.',
   mapFailure: 'Não foi possível carregar os focos para este recorte.',
-  limitation: 'Projeção exploratória baseada no arquivo histórico. Para alertas operacionais, consulte observações atualizadas e fontes oficiais.',
 };
 
 export const activityCountries = {

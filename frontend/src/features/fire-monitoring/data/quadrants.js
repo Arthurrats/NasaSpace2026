@@ -19,6 +19,17 @@ async function registerTerritory({ geometry, bounds }, signal) {
   return id;
 }
 
+export async function withTerritory(territory, search, signal, query) {
+  if (!territory) return query();
+  search.set('territory', registeredTerritories.get(territory.geometry) ?? await registerTerritory(territory, signal));
+  let response = await query();
+  if (response.status === 404) {
+    search.set('territory', await registerTerritory(territory, signal));
+    response = await query();
+  }
+  return response;
+}
+
 export async function loadTileLayer(viewport, { sensor, country, startDate, endDate, layer, metric, clip, territory }, signal) {
   const search = new URLSearchParams({ sensor, country, start_date: startDate, end_date: endDate });
   if (layer === 'heat') {
@@ -28,21 +39,21 @@ export async function loadTileLayer(viewport, { sensor, country, startDate, endD
   if (clip) search.set('clip', clip.flat().join(','));
   search.set('format', 'count');
   if (viewport) search.set('bbox', viewport.flat().join(','));
-  if (territory) {
-    const id = registeredTerritories.get(territory.geometry) ?? await registerTerritory(territory, signal);
-    search.set('territory', id);
-  }
   const requestCount = () => fetch('/api/map/foci?' + search, { signal, cache: 'no-cache' });
-  let response = await requestCount();
-  if (territory && response.status === 404) {
-    search.set('territory', await registerTerritory(territory, signal));
-    response = await requestCount();
-  }
+  const response = await withTerritory(territory, search, signal, requestCount);
   if (!response.ok) throw new Error('Não foi possível consultar os focos na API.');
   const payload = await response.json();
   if (!Number.isInteger(payload.total) || typeof payload.revision !== 'string') throw new Error('A API retornou um formato de dados inválido.');
   search.delete('format');
+  const exportParams = new URLSearchParams(search);
+  exportParams.delete('layer');
+  exportParams.delete('metric');
   search.delete('bbox');
   search.set('v', payload.revision);
-  return { version: response.headers.get('ETag'), total: payload.total, points: { tileQuery: search.toString() } };
+  return {
+    version: response.headers.get('ETag'),
+    total: payload.total,
+    points: { tileQuery: search.toString() },
+    exportUrl: '/api/map/export.csv?' + exportParams,
+  };
 }

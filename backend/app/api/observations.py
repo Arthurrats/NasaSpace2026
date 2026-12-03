@@ -1,11 +1,10 @@
 from flask import abort, request
 
-from ..data.archive import dataset_revision
 from ..models.detection import Detection
 from ..models.pagination import Pagination
 from ..response_cache import cached_response
 from . import api
-from .filters import query_frame
+from .filters import query_dataset_revision, query_frame
 
 
 def pagination() -> tuple[int, int]:
@@ -20,7 +19,7 @@ def pagination() -> tuple[int, int]:
 
 
 @api.get("/fires")
-@cached_response(dataset_revision)
+@cached_response(query_dataset_revision)
 def fires() -> tuple[dict, int]:
     limit, offset = pagination()
     frame = query_frame().sort_values(["acq_date", "acq_time"], ascending=False)

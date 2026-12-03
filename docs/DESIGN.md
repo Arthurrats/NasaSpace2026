@@ -40,12 +40,13 @@ Estilos específicos ficam nos blocos `<style>` dos componentes Svelte. As amost
 | `/#/paises` | Indicadores, bolhas 3D e ranking por setor geográfico. |
 | `/#/mapa` | Mapa de focos com filtros, legenda e visualização por calor, grupos, pixels ou círculos. |
 | `/#/timelapse` | Mapa com régua de datas e reprodução de quadros diários, semanais ou mensais. |
-| `/#/previsor` | Projeção diária e mapa sazonal de pontos com área selecionável. |
+| `/#/historico` | Comparação entre dois períodos no mesmo território, com gráficos e mapas lado a lado. |
+| `/#/previsor` | Seleção de modelo e filtros, gráfico de estimativas, tabela de resultados e exportação CSV. |
 | `/#/calendario` | Indicadores mensais, calendário diário, mapa de calor e comparação histórica. |
 
 O Flask cria uma sessão demonstrativa por cookie assinado. O acesso direto a uma tela interna sem sessão leva ao login. O botão **Sair** encerra a sessão. A conta de demonstração dispensa credenciais.
 
-A plataforma usa barra lateral em telas largas e navegação compacta até 760 px. As grades de indicadores e gráficos se reorganizam conforme a largura. O Mapa e o Timelapse ocupam a altura disponível, com os filtros sobre a cartografia. Nas telas Calendário e Previsor, é possível delimitar uma área por desenho ou por coordenadas.
+A plataforma usa barra lateral em telas largas e navegação compacta até 760 px. As grades de indicadores e gráficos se reorganizam conforme a largura. O Mapa e o Timelapse ocupam a altura disponível, com os filtros sobre a cartografia. No Calendário, é possível delimitar uma área por desenho ou por coordenadas.
 
 O hero usa colunas lado a lado em telas largas e empilha o texto e o mapa até 950 px. O token `--page-inset` define o espaçamento interno em seções de largura total. O cabeçalho acompanha a seção no centro da janela. As animações da landing só rodam na seção ativa, pausam quando a página perde visibilidade e respeitam `prefers-reduced-motion`. As abas de demonstração aceitam setas, Home e End.
 
@@ -70,6 +71,6 @@ O tema escuro usa a paleta original. O tema claro usa branco gelo no fundo, verd
 | Branco gelo | `#F2F5F0` | `--text` | Títulos e textos principais |
 | Cinza esverdeado | `#9BAAA2` | `--muted` | Descrições, rótulos auxiliares e eixos |
 
-Nas camadas operacionais de marcadores, baixa, média e alta confiança usam respectivamente `#B6E36B`, `#FF8A32` e `#E84B32`, conforme a legenda. A prévia ilustrativa usa uma variação mais viva de vermelho. O Calendário aplica Cividis à camada de calor e às células dos dias. O símbolo `!` e a borda tracejada identificam dias incomuns além da cor. O mapa sazonal do Previsor usa pontos amarelos.
+Nas camadas operacionais de marcadores, baixa, média e alta confiança usam respectivamente `#B6E36B`, `#FF8A32` e `#E84B32`, conforme a legenda. A prévia ilustrativa usa uma variação mais viva de vermelho. O Calendário aplica Cividis à camada de calor e às células dos dias. O símbolo `!` e a borda tracejada identificam dias incomuns além da cor.
 
 Para rodar o projeto e compilar o frontend, consulte o [README principal](../README.md).

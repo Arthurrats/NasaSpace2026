@@ -15,7 +15,7 @@ def versioned_map_index(sensor: str, revision: tuple) -> pd.DataFrame:
     frame["acq_date"] = pd.to_datetime(frame["acq_date"], errors="coerce", utc=True).dt.normalize()
     valid &= frame["acq_date"].notna()
     points = frame.loc[valid].copy()
-    points["frp"] = valid_frp(points["frp"]).fillna(0)
+    points["frp"] = valid_frp(points["frp"])
     points["night"] = points.pop("daynight").astype("string").str.strip().str.upper().eq("N").fillna(False)
     if sensor == "viirs":
         confidence = points["confidence"].astype(str).str.upper()

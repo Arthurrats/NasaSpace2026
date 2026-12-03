@@ -27,6 +27,5 @@ const querySummary = createQuery(async (search, signal) => {
 export function summaryQuery({ sensor, country, startDate, endDate, sector, countryOnly }) {
   const params = new URLSearchParams({ sensor, country, start_date: startDate, end_date: endDate, bbox: regions.southAmerica.bounds.flat().join(',') });
   if (countryOnly) params.set('sector', sector);
-  else params.set('grid', '1');
   return querySummary(params.toString());
 }

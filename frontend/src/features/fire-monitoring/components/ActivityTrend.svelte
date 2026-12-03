@@ -1,5 +1,5 @@
 <script>
-  let { data: suppliedData = [], title = 'Focos de incêndio por dia', unit = 'focos', wide = false, roomy = false, forecastFrom, referenceLabel } = $props();
+  let { data: suppliedData = [], title = 'Focos de incêndio por dia', unit = 'focos', wide = false, roomy = false, referenceLabel, projectedFrom } = $props();
   const chartId = $props.id();
   const data = $derived(Array.isArray(suppliedData) ? suppliedData : []);
   let measuredWidth = $state(0);
@@ -14,14 +14,15 @@
 
   const chartBottom = $derived(height - 32);
   const chartTop = 14;
-  const maxValue = $derived(Math.max(1, ...data.map(({ value, upper, reference }) => Math.max(upper ?? value, reference ?? 0))));
+  const maxValue = $derived(Math.max(1, ...data.map(({ value, reference }) => Math.max(value, reference ?? 0))));
   const ticks = $derived([...new Set([1, 0.75, 0.5, 0.25, 0].map(ratio => Math.round(maxValue * ratio)))]);
   const x = (index) => data.length === 1 ? (left + right) / 2 : left + index * ((right - left) / Math.max(data.length - 1, 1));
   const y = (value) => chartBottom - value / maxValue * (chartBottom - chartTop);
   const points = $derived(data.map(({ value }, index) => [x(index), y(value)]));
   const path = (positions) => positions.map(([left, top], index) => (index ? 'L' : 'M') + left + ',' + top).join(' ');
-  const observed = $derived(points.slice(0, forecastFrom ?? points.length));
+  const observed = $derived(points.slice(0, projectedFrom ?? points.length));
   const line = $derived(path(observed));
+  const projection = $derived(projectedFrom == null ? '' : path(points.slice(Math.max(0, projectedFrom - 1))));
   const referenceLine = $derived.by(() => {
     if (!referenceLabel) return '';
     let hasPrevious = false;
@@ -36,14 +37,6 @@
     }).join(' ');
   });
   const area = $derived(line ? line + ' L' + x(observed.length - 1) + ',' + chartBottom + ' L' + x(0) + ',' + chartBottom + ' Z' : '');
-  const forecastLine = $derived(forecastFrom == null ? '' : path(points.slice(Math.max(0, forecastFrom - 1))));
-  const forecastArea = $derived.by(() => {
-    if (forecastFrom == null || forecastFrom >= data.length) return '';
-    const forecast = data.slice(forecastFrom);
-    const upper = forecast.map((row, index) => [x(forecastFrom + index), y(row.upper)]);
-    const lower = forecast.map((row, index) => [x(forecastFrom + index), y(row.lower)]).reverse();
-    return path([...upper, ...lower]) + ' Z';
-  });
   const labels = $derived.by(() => {
     const count = Math.min(data.length, Math.max(2, Math.floor((right - left) / 62)));
     return Array.from({ length: count }, (_, index) => Math.round(index * (data.length - 1) / Math.max(count - 1, 1)));
@@ -74,14 +67,11 @@
   {/each}
   <path d={area} fill="url(#{chartId}-fill)" />
   <path d={line} class="trend-line" />
-  {#if referenceLine}<path d={referenceLine} class="forecast-line" />{/if}
-  {#if forecastLine}
-    <path d={forecastArea} class="forecast-area" />
-    <path d={forecastLine} class="forecast-line" />
-  {/if}
+  {#if projection}<path d={projection} class="reference-line" />{/if}
+  {#if referenceLine}<path d={referenceLine} class="reference-line" />{/if}
   {#if data.length <= 24}
     {#each data as { label, detail, value }, index}
-      <circle cx={x(index)} cy={y(value)} r="3" class="trend-point"><title>{detail ?? label} · {valueFormat.format(value)} {unit}</title></circle>
+      <circle cx={x(index)} cy={y(value)} r="3" class="trend-point" class:projected={projectedFrom != null && index >= projectedFrom}><title>{detail ?? label} · {valueFormat.format(value)} {unit}</title></circle>
     {/each}
   {/if}
   {#each labels as index (index)}
@@ -89,19 +79,19 @@
   {/each}
   {#if active}
     <line x1={x(activeIndex)} x2={x(activeIndex)} y1={chartTop} y2={chartBottom} class="chart-cursor" />
-    <circle cx={x(activeIndex)} cy={y(active.value)} r="4" class="trend-point" />
+    <circle cx={x(activeIndex)} cy={y(active.value)} r="4" class="trend-point" class:projected={projectedFrom != null && activeIndex >= projectedFrom} />
   {/if}
 </svg>
 {#if active}
-  <output class="trend-tooltip">{active.detail ?? active.label} · {valueFormat.format(active.value)} {unit}{#if active.lower != null} · faixa de {valueFormat.format(active.lower)} a {valueFormat.format(active.upper)}{/if}{#if referenceLabel && active.reference != null} · {referenceLabel} {valueFormat.format(active.reference)}{/if}</output>
+  <output class="trend-tooltip">{active.detail ?? active.label} · {valueFormat.format(active.value)} {unit}{#if referenceLabel && active.reference != null} · {referenceLabel} {valueFormat.format(active.reference)}{/if}</output>
 {/if}
 </div>
 
 <style>
   .trend-line { fill: none; stroke: var(--heat); stroke-width: 2.5; stroke-linejoin: round; }
-  .forecast-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 4; }
-  .forecast-area { fill: var(--accent); opacity: .18; }
+  .reference-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 5 4; }
   .trend-point { fill: var(--heat); stroke: var(--surface); stroke-width: 1.5; }
+  .trend-point.projected { fill: var(--accent); }
   .chart-grid { stroke: var(--border-strong); stroke-dasharray: 3 4; }
   .trend-wrap { min-width: 0; position: relative; }
   .roomy { margin-inline: 8px; }

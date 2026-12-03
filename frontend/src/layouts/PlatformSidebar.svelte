@@ -1,5 +1,5 @@
 <script>
-  import { CalendarDays, Clock, Flame, Globe, LayoutDashboard, LogOut, MapPin, Menu, Moon, Sun, TrendingUp, X } from '@lucide/svelte';
+  import { CalendarDays, Clock, Columns2, Flame, Globe, LayoutDashboard, LogOut, MapPin, Menu, Moon, Sparkles, Sun, TrendingUp, X } from '@lucide/svelte';
   import BrandLockup from './BrandLockup.svelte';
 
   let { currentPage, onLogout } = $props();
@@ -13,7 +13,10 @@
       { href: '#/timelapse', label: 'Timelapse', icon: Clock },
     ] },
     { label: 'Análise', items: [
+      { href: '#/assistente', label: 'Assistente', icon: Sparkles },
       { href: '#/paises', label: 'Análise por país', icon: MapPin },
+      { href: '#/comparativo', label: 'Comparar regiões', icon: Columns2 },
+      { href: '#/historico', label: 'Comparador histórico', icon: CalendarDays },
       { href: '#/previsor', label: 'Previsor', icon: TrendingUp },
       { href: '#/calendario', label: 'Calendário', icon: CalendarDays },
     ] },

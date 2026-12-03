@@ -4,6 +4,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [svelte()],
   server: {
-    proxy: { '/api': 'http://127.0.0.1:5000' },
+    proxy: {
+      '/api/assistant': process.env.PREVIA_MCP_DEV_URL || 'http://127.0.0.1:8000',
+      '/api': 'http://127.0.0.1:5000',
+    },
   },
 });

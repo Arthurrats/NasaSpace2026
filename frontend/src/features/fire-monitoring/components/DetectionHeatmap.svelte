@@ -41,7 +41,7 @@
             <th scope="row">{weekday}</th>
             {#each months as { month, averages } (month)}
               {@const value = averages[index]}
-              <td class:missing={value === null} style:--strength={Math.round(40 * Math.sqrt((value ?? 0) / peak)) + '%'}
+              <td class:missing={value === null} class:peak={value === peak} style:--strength={Math.round(40 * Math.sqrt((value ?? 0) / peak)) + '%'}
                 title={value === null ? 'Dia fora do recorte' : formatAverage.format(value) + ' focos por dia'}>
                 <span aria-hidden="true">{value === null ? '–' : compact.format(value)}</span>
                 <span class="sr-only">{value === null ? 'Dia fora do recorte' : formatAverage.format(value) + ' focos por dia'}</span>
@@ -52,7 +52,7 @@
       </tbody>
     </table>
   </div>
-  <div class="scale"><span>0</span><span class="ramp" aria-hidden="true"></span><span>{formatAverage.format(peak)} focos por dia</span></div>
+  <div class="scale"><span>Menor média</span><span class="ramp" aria-hidden="true"></span><span>Maior média: {formatAverage.format(peak)} focos/dia</span></div>
 {:else}
   <p class="empty-state">Sem detecções no período selecionado.</p>
 {/if}
@@ -72,6 +72,7 @@
     text-align: center;
   }
   .heatmap-scroll tbody .missing { background: var(--background); color: var(--muted); }
+  .heatmap-scroll tbody .peak { box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
   .scale { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 6px; padding: 6px 15px 0; color: var(--muted); font-size: .72rem; }
   .ramp { width: 64px; height: 6px; border-radius: 4px; background: linear-gradient(90deg, var(--surface-raised), color-mix(in srgb, var(--accent) 40%, var(--surface-raised))); }
 </style>

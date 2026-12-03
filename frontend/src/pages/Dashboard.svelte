@@ -8,14 +8,11 @@
   import ThreeCountryChart from '../features/fire-monitoring/components/ThreeCountryChart.svelte';
   import SectorBubbleChart from '../features/fire-monitoring/components/SectorBubbleChart.svelte';
   import PeriodFields from '../features/fire-monitoring/components/PeriodFields.svelte';
-  import WorldGridMap from '../features/fire-monitoring/components/WorldGridMap.svelte';
-  import MapWorkspace from './MapWorkspace.svelte';
   import { periodLabel } from '../features/fire-monitoring/data/timeline.js';
   import { countriesQuery, summaryQuery } from '../features/fire-monitoring/data/summary.js';
 
   import { dashboardCopy as copy, sectorNames, sectorMetrics } from '../content/platform.js';
   let { countryOnly = false } = $props();
-  let dashboardTitle;
   let country = $state(untrack(() => countryOnly ? 'brasil' : 'all'));
   let sensor = $state('all');
   let sector = $state('all');
@@ -56,6 +53,7 @@
   const byHour = $derived((summary?.by_hour ?? []).map(row => ({
     label: String(row.hour).padStart(2, '0') + 'h', value: row.detections,
   })));
+  const busiestHour = $derived(byHour.reduce((peak, row) => row.value > (peak?.value ?? 0) ? row : peak, null));
   const frpBands = ['0 a <10 MW', '10 a <50 MW', '50 a <100 MW', '100 a <500 MW', '500 MW ou mais'];
   const frpStats = $derived(summary?.frp_distribution);
   const units = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -79,13 +77,13 @@
     display: row.frp_mw.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MW',
   })).sort((a, b) => b.value - a.value);
   const charts2d = $derived([
-    { title: 'Focos por sensor', rows: sensorComparison },
-    { title: 'FRP por sensor', rows: frpBars(summary?.by_sensor ?? [], 'sensor') },
-    { title: 'Detecções por confiança', rows: intensityComparison },
-    { title: 'Detecções por dia e noite', rows: (summary?.by_daynight ?? []).map(row => ({ label: daylight[row.period], value: row.detections })) },
-    { title: 'Detecções por satélite', rows: (summary?.by_satellite ?? []).map(row => ({ label: row.satellite === 'unknown' ? 'Sem identificação' : row.satellite, value: row.detections })) },
-    { title: 'Detecções por faixa de FRP', rows: (summary?.by_frp_band ?? []).map(row => ({ label: frpBands[row.band], value: row.detections })) },
-    ...(!countryOnly ? [{ title: 'FRP por país', rows: frpBars(visibleCountries, 'country') }] : []),
+    { title: 'Focos por sensor', detail: 'Participação de cada sensor no total de focos.', rows: sensorComparison, total: visibleTotal },
+    { title: 'Potência por sensor', detail: 'Participação na soma de FRP válida, em MW.', rows: frpBars(summary?.by_sensor ?? [], 'sensor'), total: summary?.total_frp_mw },
+    { title: 'Confiança das detecções', detail: 'Nível de confiança atribuído pelo sensor a cada detecção.', rows: intensityComparison, total: visibleTotal },
+    { title: 'Focos de dia e à noite', detail: 'Classificação do sensor no momento da detecção.', rows: (summary?.by_daynight ?? []).map(row => ({ label: daylight[row.period], value: row.detections })), total: visibleTotal },
+    { title: 'Focos por satélite', detail: 'Satélites ordenados pelo número de detecções.', rows: (summary?.by_satellite ?? []).map(row => ({ label: row.satellite === 'unknown' ? 'Sem identificação' : row.satellite, value: row.detections })).sort((a, b) => b.value - a.value), total: visibleTotal },
+    { title: 'Focos por faixa de potência', detail: 'Percentuais entre os focos com FRP válida.', rows: (summary?.by_frp_band ?? []).map(row => ({ label: frpBands[row.band], value: row.detections })), total: frpStats?.samples },
+    ...(!countryOnly ? [{ title: 'Potência por país', detail: 'Participação na soma de FRP válida, em MW.', rows: frpBars(visibleCountries, 'country'), total: summary?.total_frp_mw }] : []),
   ]);
   const visibleTotal = $derived(summary?.total_detections ?? 0);
   const peakCount = $derived(summary?.peak_day?.detections ?? 0);
@@ -110,10 +108,6 @@
     else summaryRequest = next;
   }
 
-  function showIndicators() {
-    dashboardTitle?.focus({ preventScroll: true });
-    dashboardTitle?.scrollIntoView({ block: 'start' });
-  }
 </script>
 
 {#snippet chartSkeleton(height)}
@@ -124,11 +118,10 @@
 {/snippet}
 
 <div class="dashboard-content">
-  {#if !countryOnly}<MapWorkspace embedded onViewIndicators={showIndicators} />{/if}
   <section class="dashboard-intro" aria-labelledby="dashboard-title">
     <div>
       <p class="eyebrow"><span class="status-dot"></span> {copy.label}</p>
-      <h1 id="dashboard-title" tabindex="-1" bind:this={dashboardTitle}>{countryOnly ? 'Análise por país' : copy.title}</h1>
+      <h1 id="dashboard-title">{countryOnly ? 'Análise por país' : copy.title}</h1>
       <p>{countryOnly ? 'Compare focos, potência radiativa e cobertura dos sensores por setor do país.' : copy.description}</p>
     </div>
     <span class="demo-label">Dados observados · 2025</span>
@@ -166,7 +159,7 @@
     {#if countriesError}
       <p role="alert">Não foi possível carregar a lista de países. <button type="button" class="retry-link" onclick={() => countriesQuery.refresh()}>Tentar novamente</button></p>
     {/if}
-    {#if apiError}<p role="alert">{apiError}</p>{:else}<p>Dados históricos observados · sem previsões. FRP em MW; classes de confiança por sensor.</p>{/if}
+    {#if apiError}<p role="alert">{apiError}</p>{:else}<p>Dados históricos observados · FRP em MW · classes de confiança por sensor</p>{/if}
   </form>
 
   {#if loading}<p class="sr-only" role="status">Carregando dados observados…</p>{/if}
@@ -227,12 +220,6 @@
     </div>
   </section>
   {:else}
-  <section class="card chart-card sector-panel" aria-labelledby="global-grid-title">
-    <header class="card-header">
-      <h2 id="global-grid-title"><Globe size={17} /> Distribuição geográfica</h2>
-    </header>
-    <WorldGridMap cells={summary.grid ?? []} rankings={summary.grid_rankings} countries={visibleCountries} />
-  </section>
   <div class="overview-grid">
     {#each charts3d as chart (chart.title)}
       <section class="card chart-card" aria-label={chart.title + ' em 3D'}>
@@ -250,26 +237,31 @@
   <section class="series-panel" aria-labelledby="series-title">
     <header class="series-header">
       <h2 id="series-title">Séries temporais</h2>
-      <label>Intervalo
+      <label>Agrupar por
         <select class="data-control" bind:value={timeStep}>
           <option value="day">Diário</option><option value="week">Semanal</option><option value="month">Mensal</option>
         </select>
       </label>
     </header>
     <section class="card chart-card" aria-labelledby="daily-title">
-      <header class="card-header"><h2 id="daily-title"><Activity size={17} /> Detecções ao longo do período</h2></header>
+      <header class="card-header"><h2 id="daily-title"><Activity size={17} /> Focos ao longo do tempo</h2></header>
       {#if chartActivity.length}<ActivityTrend roomy data={chartActivity} title="Detecções ao longo do período" wide />{:else}<p class="empty-state">Sem detecções no recorte.</p>{/if}
     </section>
     <section class="card chart-card" aria-labelledby="total-frp-title">
-      <header class="card-header"><h2 id="total-frp-title"><TrendingUp size={17} /> FRP acumulada ao longo do período · MW</h2></header>
+      <header class="card-header"><h2 id="total-frp-title"><TrendingUp size={17} /> Soma da potência por intervalo (MW)</h2></header>
       {#if chartFrp.length}<ActivityTrend roomy data={chartFrp} title="FRP acumulada ao longo do período" unit="MW" wide />{:else}<p class="empty-state">Sem detecções no recorte.</p>{/if}
     </section>
     <section class="card chart-card" aria-labelledby="hourly-title">
-      <header class="card-header"><h2 id="hourly-title"><Activity size={17} /> Horário de detecção · UTC</h2></header>
-      {#if byHour.some(row => row.value > 0)}<ActivityTrend roomy data={byHour} title="Detecções por hora UTC" wide />{:else}<p class="empty-state">Sem horários de detecção no recorte.</p>{/if}
+      <header class="card-header">
+        <h2 id="hourly-title"><Activity size={17} /> Focos por hora do dia (UTC)</h2>
+        {#if busiestHour}<p>Maior contagem às {busiestHour.label} UTC · {busiestHour.value.toLocaleString('pt-BR')} focos</p>{/if}
+      </header>
+      {#if busiestHour}<ActivityTrend roomy data={byHour} title="Detecções por hora UTC" wide />{:else}<p class="empty-state">Sem horários de detecção no recorte.</p>{/if}
     </section>
   </section>
 
+  <section class="breakdown-panel" aria-labelledby="breakdown-title">
+  <h2 id="breakdown-title">Distribuição das detecções e da potência</h2>
   <div class="overview-grid charts-2d">
     {#if countryOnly}
       {#each sensorActivity as chart (chart.sensor)}
@@ -281,15 +273,21 @@
     {/if}
     {#each charts2d as chart (chart.title)}
       <section class="card chart-card" aria-label={chart.title}>
-        <header class="card-header"><h2>{chart.title}</h2></header>
-        <div class="bar-list"><MetricBars data={chart.rows} /></div>
+        <header class="card-header"><h3>{chart.title}</h3><p>{chart.detail}</p></header>
+        <div class="bar-list"><MetricBars data={chart.rows} total={chart.total} /></div>
       </section>
     {/each}
   </div>
+  </section>
   {/if}
 </div>
 
 <style>
+  .breakdown-panel { display: grid; gap: 14px; margin-block: 30px; }
+  .breakdown-panel > h2 { font: 700 1.8rem/1.1 var(--heading); }
+  .breakdown-panel .card-header { display: grid; gap: 5px; }
+  .breakdown-panel .card-header h3 { margin: 0; font-size: 1.08rem; }
+  .breakdown-panel .card-header p { color: var(--muted); font-size: .85rem; }
   .dashboard-content { padding-inline: var(--workspace-inset); }
 
   .dashboard-intro {

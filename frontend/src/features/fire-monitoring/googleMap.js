@@ -1,6 +1,47 @@
 import { queueTile, TILE_SIZE, tileUrl } from './data/mapTiles.js';
 
 let loading;
+const MAX_CACHED_TILES = 128;
+
+function cachedTilePreviews(cache, mode, query, zoom, x, y) {
+  const children = [];
+  if (zoom < 22) {
+    for (let row = 0; row < 2; row++) {
+      for (let column = 0; column < 2; column++) {
+        const blob = cache.get(tileUrl(mode, zoom + 1, x * 2 + column, y * 2 + row, query));
+        if (blob) children.push({ blob, left: column * TILE_SIZE / 2, top: row * TILE_SIZE / 2, size: TILE_SIZE / 2 });
+      }
+    }
+  }
+  if (children.length === 4) return children;
+
+  for (let level = zoom - 1; level >= Math.max(0, zoom - 4); level--) {
+    const scale = 2 ** (zoom - level);
+    const parentX = Math.floor(x / scale);
+    const parentY = Math.floor(y / scale);
+    const blob = cache.get(tileUrl(mode, level, parentX, parentY, query));
+    if (blob) {
+      return [{ blob, left: (parentX * scale - x) * TILE_SIZE, top: (parentY * scale - y) * TILE_SIZE, size: TILE_SIZE * scale }];
+    }
+  }
+  return children;
+}
+
+function tileImage(container, left, top, size) {
+  const image = container.ownerDocument.createElement('img');
+  image.alt = '';
+  image.draggable = false;
+  Object.assign(image.style, {
+    position: 'absolute',
+    left: left + 'px',
+    top: top + 'px',
+    width: size + 'px',
+    height: size + 'px',
+    maxWidth: 'none',
+  });
+  container.append(image);
+  return image;
+}
 
 function loadGoogle(key) {
   if (window.google?.maps?.importLibrary) return Promise.resolve(window.google.maps);
@@ -100,21 +141,54 @@ export async function createGoogleMap(element, key, onViewport, onError, onTileE
       tileKey = signature;
       if (!query) return;
       const releases = new Map();
+      const cache = new Map();
       clearTiles = () => {
         for (const release of releases.values()) release();
         releases.clear();
+        cache.clear();
       };
       map.overlayMapTypes.insertAt(0, {
         tileSize: new Size(TILE_SIZE, TILE_SIZE),
         maxZoom: 22,
         getTile({ x, y }, zoom, ownerDocument) {
-          const tile = ownerDocument.createElement('img');
-          tile.width = TILE_SIZE;
-          tile.height = TILE_SIZE;
-          tile.alt = '';
-          tile.draggable = false;
+          const tile = ownerDocument.createElement('div');
+          tile.style.cssText = `position:relative;width:${TILE_SIZE}px;height:${TILE_SIZE}px;overflow:hidden;pointer-events:none;`;
           const url = tileUrl(displayMode, zoom, x, y, query);
-          if (url) releases.set(tile, queueTile(url, source => { tile.src = source; }, onTileError, onTilePending));
+          if (!url) return tile;
+          const cached = cache.get(url);
+          if (cached) {
+            cache.delete(url);
+            cache.set(url, cached);
+            const source = URL.createObjectURL(cached);
+            tileImage(tile, 0, 0, TILE_SIZE).src = source;
+            releases.set(tile, () => URL.revokeObjectURL(source));
+            return tile;
+          }
+
+          const previews = cachedTilePreviews(cache, displayMode, query, zoom, x, y).map(({ blob, left, top, size }) => {
+            const image = tileImage(tile, left, top, size);
+            const source = URL.createObjectURL(blob);
+            image.src = source;
+            return () => {
+              image.remove();
+              URL.revokeObjectURL(source);
+            };
+          });
+          const clearPreviews = () => {
+            for (const release of previews.splice(0)) release();
+          };
+          const image = tileImage(tile, 0, 0, TILE_SIZE);
+          image.addEventListener('load', clearPreviews, { once: true });
+          const cancel = queueTile(url, (source, blob) => {
+            cache.delete(url);
+            cache.set(url, blob);
+            if (cache.size > MAX_CACHED_TILES) cache.delete(cache.keys().next().value);
+            image.src = source;
+          }, onTileError, onTilePending);
+          releases.set(tile, () => {
+            cancel();
+            clearPreviews();
+          });
           return tile;
         },
         releaseTile(tile) {

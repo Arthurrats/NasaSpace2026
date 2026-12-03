@@ -24,4 +24,4 @@ Para o Vite local, use `frontend/.env.local` com as mesmas variáveis `VITE_*` e
 
 ## Filtros do dashboard
 
-Os filtros de país e de últimos 7, 14, 30 ou 90 dias alteram os indicadores, o ranking e os gráficos. Os valores e a série diária atuais são exemplos de interface. O painel os identifica como demonstrativos e não calcula previsões.
+Os filtros de país e de últimos 7, 14, 30 ou 90 dias alteram os indicadores, o ranking e os gráficos demonstrativos.

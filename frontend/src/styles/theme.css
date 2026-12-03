@@ -51,10 +51,20 @@
   --map-stroke: #728E7B;
 }
 
-.intensity-high { --intensity-color: var(--map-high); }
-.intensity-medium { --intensity-color: var(--map-medium); }
-.intensity-low { --intensity-color: var(--map-low); }
+.intensity-high {
+  --intensity-color: var(--map-high);
+}
+
+.intensity-medium {
+  --intensity-color: var(--map-medium);
+}
+
+.intensity-low {
+  --intensity-color: var(--map-low);
+}
 
 @media (max-width: 920px) {
-  :root { --header-height: 65px; }
+  :root {
+    --header-height: 65px;
+  }
 }

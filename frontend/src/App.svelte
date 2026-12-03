@@ -7,6 +7,9 @@
   import FireActivity from './pages/FireActivity.svelte';
   import Login from './pages/Login.svelte';
   import MapWorkspace from './pages/MapWorkspace.svelte';
+  import RegionComparison from './pages/RegionComparison.svelte';
+  import Forecast from './pages/Forecast.svelte';
+  import Assistant from './pages/Assistant.svelte';
 
   let landingSection = $state('solucao');
   let demoSession = $state(false);
@@ -21,8 +24,11 @@
     '#/mapa': 'Mapa — prevIA',
     '#/timelapse': 'Timelapse — prevIA',
     '#/paises': 'Análise por país — prevIA',
+    '#/comparativo': 'Comparar regiões — prevIA',
+    '#/historico': 'Comparador histórico — prevIA',
     '#/previsor': 'Previsor — prevIA',
     '#/calendario': 'Calendário — prevIA',
+    '#/assistente': 'Assistente — prevIA',
   };
   let currentPage = $state(Object.hasOwn(pageTitles, window.location.hash) ? window.location.hash : '#/');
   const checkingSession = $derived(!sessionReady && currentPage !== '#/' && currentPage !== '#/login');
@@ -128,8 +134,16 @@
     <MapWorkspace timelineOnly />
   {:else if currentPage === '#/paises' && demoSession}
     <Dashboard countryOnly />
-  {:else if (currentPage === '#/previsor' || currentPage === '#/calendario') && demoSession}
-    <FireActivity view={currentPage === '#/calendario' ? 'calendar' : 'forecast'} />
+  {:else if currentPage === '#/comparativo' && demoSession}
+    <RegionComparison />
+  {:else if currentPage === '#/historico' && demoSession}
+    <RegionComparison historical />
+  {:else if currentPage === '#/previsor' && demoSession}
+    <Forecast />
+  {:else if currentPage === '#/calendario' && demoSession}
+    <FireActivity />
+  {:else if currentPage === '#/assistente' && demoSession}
+    <Assistant />
   {:else}
     <Landing onSectionChange={(id) => { landingSection = id; }} />
   {/if}

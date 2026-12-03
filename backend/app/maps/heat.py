@@ -33,7 +33,7 @@ def heat_grid(longitude: pd.Series, latitude: pd.Series, weight: pd.Series) -> d
 
 def heat_weight(chunk, metric):
     if metric == "frp":
-        return chunk["frp"]
+        return chunk["frp"].fillna(0)
     if metric == "night":
         return chunk["night"]
     if metric == "high":

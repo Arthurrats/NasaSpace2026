@@ -5,42 +5,7 @@ from .metrics import valid_frp
 
 
 SOUTH_AMERICA = (-84, -57, -31, 15)
-WEEK = 7
-TRAINING_DAYS = 28
-HORIZON = 14
-
-
-def weekday_forecast(history, horizon):
-    recent = history[-TRAINING_DAYS:].reshape(-1, WEEK)
-    return np.resize(recent.mean(axis=0), horizon)
-
-
-def project_daily(counts, last_date):
-    if not counts.any():
-        return None
-
-    estimated = weekday_forecast(counts, HORIZON)
-    # Each origin uses only days available before the forecast. Compare like horizons.
-    errors = np.array([
-        counts[origin:origin + HORIZON] - weekday_forecast(counts[:origin], HORIZON)
-        for origin in range(max(TRAINING_DAYS, len(counts) - 56), len(counts) - HORIZON + 1)
-    ])
-    lower, upper = np.quantile(errors, [.1, .9], axis=0)
-    dates = pd.date_range(last_date + pd.Timedelta(days=1), periods=HORIZON)
-    return {
-        "mae": round(float(np.abs(errors).mean()), 1),
-        "training_days": TRAINING_DAYS,
-        "evaluation_windows": len(errors),
-        "days": [
-            {
-                "date": date.date().isoformat(),
-                "estimate": round(float(value)),
-                "lower": max(0, round(float(value + min(0, low)))),
-                "upper": round(float(value + max(0, high))),
-            }
-            for date, value, low, high in zip(dates, estimated, lower, upper)
-        ],
-    }
+REFERENCE_DAYS = 28
 
 
 def monthly_detections(frame):
@@ -57,7 +22,7 @@ def summarize_activity(frame, year, available_years, history):
     ).reindex(dates, fill_value=0)
 
     count = daily["detections"]
-    reference = count.shift(1).rolling(TRAINING_DAYS, min_periods=14)
+    reference = count.shift(1).rolling(REFERENCE_DAYS, min_periods=14)
     upper = reference.quantile(.90)
     # With mostly empty days, use a minimum of two detections for a high flag.
     daily["unusual"] = (count > upper) & (count >= 2)
@@ -104,10 +69,4 @@ def summarize_activity(frame, year, available_years, history):
         "available_years": available_years, "baseline_years": sorted(history) if average is not None else [],
         "total_detections": int(count.sum()), "reported_incidents": None,
         "bounds": bounds, "days": days, "months": months,
-        "forecast": project_daily(count.to_numpy(), dates[-1]),
-        "seasonal": {
-            "year": year + 1, "reference_year": year, "method": "seasonal_naive",
-            "months": [{"month": row["month"], "estimate": row["detections"],
-                        "reference_start_date": row["start_date"], "reference_end_date": row["end_date"]} for row in months],
-        },
     }

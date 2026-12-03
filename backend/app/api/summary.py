@@ -5,22 +5,30 @@ from flask import abort, request
 
 from ..analysis.metrics import detection_series, geographic_grid, monthly_comparison, observation_metrics, rank_grid, valid_frp
 from ..analysis.sectors import assign_sectors, rank_sectors, sector_breaks, summarize_sectors
-from ..data.archive import ARCHIVE_YEAR, COUNTRIES, FILE_PREFIX, dataset_revision, load_versioned_file, parquet_path
+from ..data.archive import ARCHIVE_YEAR, COUNTRIES, FILE_PREFIX, load_versioned_file, parquet_path
+from ..maps.territories import get_territory
 from ..response_cache import cached_response, file_revision
 from . import api
-from .filters import query_frame, requested_dates
+from .filters import query_dataset_revision, query_frame, requested_dates, requested_state
+
+
+def summary_revision():
+    get_territory(request.args.get("territory"))
+    return query_dataset_revision()
 
 
 @api.get("/summary")
-@cached_response(dataset_revision)
+@cached_response(summary_revision)
 def summary() -> tuple[dict, int]:
-    filters = {key: request.args[key] for key in ("sensor", "country", "start_date", "end_date", "bbox", "sector", "grid") if key in request.args}
+    filters = {key: request.args[key] for key in ("sensor", "country", "start_date", "end_date", "bbox", "daynight", "min_frp_mw", "sector", "grid") if key in request.args}
+    if state := requested_state():
+        filters.update(state=state[0]["code"], state_name=state[0]["name"])
     country = request.args.get("country", "all").strip().lower()
     name = next((name for name, slug in COUNTRIES.items() if country in (slug, name.lower())), None)
     sector = request.args.get("sector", "all")
     if sector != "all" and (name is None or sector not in {str(index) for index in range(9)}):
         abort(400, description="Selecione um setor entre 0 e 8 junto com um país.")
-    frame = query_frame()
+    frame = query_frame(get_territory(request.args.get("territory")))
     frame = frame.assign(frp=valid_frp(frame["frp"]))
     by_sector = []
     if name and not frame.empty:

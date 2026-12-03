@@ -6,6 +6,8 @@
   const data = $derived(days.filter(row => row.detections > 0));
   const maxCount = $derived(Math.max(1, ...data.map(row => row.detections)));
   const maxFrp = $derived(Math.max(1, ...data.map(row => row.frp_mw)));
+  const peak = $derived(data.reduce((highest, row) => row.frp_mw > (highest?.frp_mw ?? 0) ? row : highest, null));
+  const dayLabel = date => formatDate.format(new Date(date + 'T00:00:00Z'));
   const left = 50;
   const right = 336;
   const top = 20;
@@ -29,12 +31,16 @@
       <text x={x(tick)} y={bottom + 15} text-anchor="middle">{formatAxis.format(tick)}</text>
     {/each}
     {#each data as { start_date, detections, frp_mw } (start_date)}
-      <circle cx={x(detections)} cy={y(frp_mw)} r="3" class:peak={frp_mw === maxFrp}>
-        <title>{formatDate.format(new Date(start_date + 'T00:00:00Z'))} · {formatValue.format(detections)} focos · {formatValue.format(frp_mw)} MW</title>
+      {@const highlighted = start_date === peak?.start_date}
+      <circle cx={x(detections)} cy={y(frp_mw)} r={highlighted ? 5 : 3} class:peak={highlighted}>
+        <title>{dayLabel(start_date)} · {formatValue.format(detections)} focos · {formatValue.format(frp_mw)} MW</title>
       </circle>
     {/each}
     <text x={(left + right) / 2} y="196" text-anchor="middle">Detecções por dia</text>
   </svg>
+  {#if peak}
+    <p class="peak-detail"><span>Maior potência diária</span><strong>{formatValue.format(peak.frp_mw)} MW</strong> em {dayLabel(peak.start_date)} · {formatValue.format(peak.detections)} focos</p>
+  {/if}
 {:else}
   <p class="empty-state">Sem dias com detecções no período selecionado.</p>
 {/if}
@@ -43,4 +49,7 @@
   line { stroke: var(--border-strong); stroke-dasharray: 3 4; }
   circle { fill: var(--accent); fill-opacity: .76; stroke: var(--surface); stroke-width: .6; }
   circle.peak, circle:hover { fill: var(--heat); fill-opacity: 1; }
+  .peak-detail { margin: 4px var(--panel-padding) 0; color: var(--muted); font-size: .8rem; }
+  .peak-detail span { display: block; }
+  .peak-detail strong { color: var(--text); }
 </style>

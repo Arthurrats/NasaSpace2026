@@ -1,17 +1,16 @@
 <script>
-  import { CalendarDays, ChevronLeft, ChevronRight, Flame, MapPin, Scan } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, Download, Flame, MapPin, Scan } from '@lucide/svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import ActivityTrend from '../features/fire-monitoring/components/ActivityTrend.svelte';
   import FireMap from '../features/fire-monitoring/components/FireMap.svelte';
   import MapLegend from '../features/fire-monitoring/components/MapLegend.svelte';
-  import { activityQuery, formatCount, formatMetric, formatDay, formatDate, fromDate, monthName } from '../features/fire-monitoring/data/activity.js';
+  import { activityQuery, formatCount, formatMetric, formatDate, fromDate, monthName } from '../features/fire-monitoring/data/activity.js';
+  import { calendarCsv, downloadCsv } from '../features/fire-monitoring/data/csv.js';
   import { regions } from '../features/fire-monitoring/data/demo.js';
   import { accessibleHeatStops } from '../features/fire-monitoring/mapLayer.js';
-  import { activityCopy as copy, activityCountries } from '../content/fireActivity.js';
+  import { calendarCopy as copy, activityCountries } from '../content/fireActivity.js';
 
-  let { view } = $props();
-  const page = $derived(copy[view]);
-  const isCalendar = $derived(view === 'calendar');
+  const page = copy.calendar;
   const defaultBounds = regions.southAmerica.bounds;
   const [[westLimit, southLimit], [eastLimit, northLimit]] = defaultBounds;
   const coordinates = [
@@ -40,18 +39,16 @@
   const monthCode = $derived(String(activeMonth).padStart(2, '0'));
   const monthSummary = $derived(activity?.months[activeMonth - 1]);
   const monthDays = $derived(activity?.days.filter(row => row.date.slice(5, 7) === monthCode) ?? []);
-  const seasonalMonth = $derived(activity?.seasonal?.months[activeMonth - 1]);
   const day = $derived(monthDays.find(row => row.date === (selectedDate || monthSummary?.peak_date)) ?? monthDays[0]);
   const leadingDays = $derived(monthDays.length ? (fromDate(monthDays[0].date).getUTCDay() + 6) % 7 : 0);
-  const mapStart = $derived(isCalendar ? day?.date : seasonalMonth?.reference_start_date);
-  const mapEnd = $derived(isCalendar ? day?.date : seasonalMonth?.reference_end_date);
-  const mapTotal = $derived((isCalendar ? day?.detections : seasonalMonth?.estimate) ?? 0);
+  const mapTotal = $derived(day?.detections ?? 0);
   const bounds = $derived(filter.bounds ?? (filter.country === 'all' ? defaultBounds : activity?.bounds ?? defaultBounds));
   const mapPoints = $derived.by(() => {
-    if (!mapStart || !mapEnd || !mapTotal) return [];
-    const query = new URLSearchParams({ country: filter.country, sensor: filter.sensor, start_date: mapStart, end_date: mapEnd });
-    query.set(isCalendar ? 'clip' : 'bbox', bounds.flat().join(','));
-    if (isCalendar) query.set('palette', 'accessible');
+    if (!day?.date || !mapTotal) return [];
+    const query = new URLSearchParams({
+      country: filter.country, sensor: filter.sensor, start_date: day.date, end_date: day.date,
+      clip: bounds.flat().join(','), palette: 'accessible',
+    });
     if (activity.revision) query.set('v', activity.revision);
     if (mapAttempt) query.set('retry', mapAttempt);
     return { tileQuery: query.toString() };
@@ -62,15 +59,6 @@
   const historical = $derived(activity?.months.map(row => ({
     label: monthName(row.month).slice(0, 3), detail: monthName(row.month), value: row.detections, reference: row.baseline_average,
   })) ?? []);
-  const observedDays = $derived(activity?.forecast?.training_days ?? 0);
-  const series = $derived([
-    ...(activity?.days.slice(-observedDays).map(row => ({ ...chartDate(row.date), value: row.detections })) ?? []),
-    ...(activity?.forecast?.days.map(row => ({ ...chartDate(row.date), value: row.estimate, lower: row.lower, upper: row.upper })) ?? []),
-  ]);
-
-  function chartDate(date) {
-    return { label: formatDay.format(fromDate(date)).replace('.', ''), detail: formatDate.format(fromDate(date)) };
-  }
 
   function applyFilter(event) {
     event?.preventDefault();
@@ -114,6 +102,10 @@
     pendingTiles += delta;
   }
 
+  function exportRecorte() {
+    downloadCsv(`previa-calendario-${activity.year}-${monthCode}.csv`, calendarCsv(monthDays, filter));
+  }
+
   $effect(() => {
     void mapPoints;
     mapError = false;
@@ -135,17 +127,17 @@
 {#snippet mapPanel()}
   <section class="map-panel" aria-label="Mapa de focos">
     <div class="panel-header">
-      <h3><MapPin size={19} aria-hidden="true" /> {isCalendar ? formatDate.format(fromDate(day.date)) : monthName(activeMonth) + ' de ' + activity.seasonal.year}</h3>
+      <h3><MapPin size={19} aria-hidden="true" /> {formatDate.format(fromDate(day.date))}</h3>
       <button type="button" class="button button-outline draw-button" aria-pressed={drawing} onclick={() => { drawing = !drawing; }}>
         <Scan size={16} aria-hidden="true" /> {drawing ? copy.cancelDraw : copy.drawArea}
       </button>
     </div>
-    <p aria-live="polite"><strong>{formatCount.format(mapTotal)}</strong> {isCalendar ? 'focos detectados (UTC)' : 'focos projetados · referência de ' + activity.seasonal.reference_year}
-      {#if isCalendar} · {formatMetric.format(day.frp_mw)} MW de FRP acumulada{day.unusual ? ' · Acima do padrão' : ''}{/if}</p>
+    <p aria-live="polite"><strong>{formatCount.format(mapTotal)}</strong> focos detectados (UTC)
+      · {formatMetric.format(day.frp_mw)} MW de FRP acumulada{day.unusual ? ' · Acima do padrão' : ''}</p>
     {#if drawing}<p class="draw-hint" role="status">{copy.drawHint}</p>{/if}
     <div aria-busy={pendingTiles > 0}>
-      <FireMap region="world" id="activity-map" bounds={drawing ? defaultBounds : bounds} points={mapPoints} mode={isCalendar ? 'heat' : 'dots'}
-        title={isCalendar ? 'Detecções do dia selecionado' : 'Distribuição sazonal de focos projetados'} onAreaSelect={drawing ? selectArea : undefined}
+      <FireMap region="world" id="activity-map" bounds={drawing ? defaultBounds : bounds} points={mapPoints} mode="heat"
+        title="Detecções do dia selecionado" onAreaSelect={drawing ? selectArea : undefined}
         selectableBounds={defaultBounds} selectionBounds={filter.bounds} onTileError={() => { mapError = true; }} onTilePending={trackTile} />
     </div>
     {#if filter.bounds}
@@ -154,8 +146,7 @@
     {#if pendingTiles}<p role="status">Carregando focos no mapa…</p>
     {:else if mapError}<p role="alert">{copy.mapFailure}</p><button type="button" class="button button-outline" onclick={() => mapAttempt++}>Tentar novamente</button>
     {:else if mapTotal}
-      {#if isCalendar}<MapLegend mode="heat" palette="accessible" heatLabel="Concentração de focos no recorte" />
-      {:else}<p class="point-key"><span aria-hidden="true"></span> Focos do mês de referência</p>{/if}
+      <MapLegend mode="heat" palette="accessible" heatLabel="Concentração de focos no recorte" />
     {:else}<p>Sem focos registrados para a data e a área selecionadas.</p>{/if}
   </section>
 {/snippet}
@@ -193,71 +184,37 @@
 
   {#if loading}
     <p role="status" class="sr-only">{copy.loading}</p>
-    {#if !isCalendar}
-      <div class="card panel" aria-hidden="true">
-        <Skeleton width="min(70%, 16rem)" height="1.4rem" />
-        <Skeleton height="clamp(245px, 30vw, 335px)" />
-      </div>
-    {/if}
     <div class="card panel activity-panel" aria-hidden="true">
       <Skeleton width="min(70%, 16rem)" height="1.4rem" />
       <Skeleton width="14rem" height="42px" />
-      {#if isCalendar}
-        <div class="metrics">
-          {#each Array(4) as _}<Skeleton height="4.5rem" />{/each}
-        </div>
-        <div class="calendar-results">
-          <div class="day-panel">
-            <div class="day-grid">
-              {#each Array(35) as _}<Skeleton height="44px" />{/each}
-            </div>
+      <div class="metrics">
+        {#each Array(4) as _}<Skeleton height="4.5rem" />{/each}
+      </div>
+      <div class="calendar-results">
+        <div class="day-panel">
+          <div class="day-grid">
+            {#each Array(35) as _}<Skeleton height="44px" />{/each}
           </div>
         </div>
-        <div class="history">
-          <Skeleton width="min(55%, 14rem)" />
-          <Skeleton height="clamp(140px, 20vw, 235px)" />
-        </div>
-      {/if}
+      </div>
+      <div class="history">
+        <Skeleton width="min(55%, 14rem)" />
+        <Skeleton height="clamp(140px, 20vw, 235px)" />
+      </div>
     </div>
   {:else if error}
     <div class="card panel"><p role="alert">{copy.failure}</p><button type="button" class="button button-outline" onclick={() => activityRequest.refresh()}>Tentar novamente</button></div>
   {:else if activity}
-    {#if !isCalendar}
-      <section class="card panel">
-        <h2>{page.series}</h2>
-        {#if activity.forecast}
-          <div class="chart-key"><span class="observed">Observado</span><span class="projected">Projetado</span><span class="range">Faixa empírica</span></div>
-          <ActivityTrend roomy data={series} forecastFrom={observedDays} title={page.series} wide />
-          <p>Erro absoluto médio retrospectivo de <strong>{formatMetric.format(activity.forecast.mae)} focos/dia</strong> em {activity.forecast.evaluation_windows} janelas de 14 dias.</p>
-          <details>
-            <summary>Ver valores diários da projeção</summary>
-            <table>
-              <thead><tr><th scope="col">Data (UTC)</th><th scope="col">Focos estimados</th><th scope="col">Faixa empírica</th></tr></thead>
-              <tbody>
-                {#each activity.forecast.days as row (row.date)}
-                  <tr><th scope="row">{formatDate.format(fromDate(row.date))}</th><td>{formatCount.format(row.estimate)}</td><td>{formatCount.format(row.lower)} a {formatCount.format(row.upper)}</td></tr>
-                {/each}
-              </tbody>
-            </table>
-          </details>
-        {:else}
-          <p role="status">{page.empty}</p>
-        {/if}
-        <p>{page.seriesMethod}</p>
-      </section>
-    {/if}
-
     <section class="card panel activity-panel" aria-labelledby="activity-panel-title">
       <div class="panel-header">
         <div class="panel-heading">
           <h2 id="activity-panel-title">
-            {#if isCalendar}<Flame size={22} aria-hidden="true" />{:else}<CalendarDays size={22} aria-hidden="true" />{/if}
-            {isCalendar ? page.activity : page.season}
+            <Flame size={22} aria-hidden="true" /> {page.activity}
           </h2>
-          <p>{activityCountries[filter.country]} · {isCalendar ? activity.year : activity.seasonal.year}{filter.bounds ? ' · Área delimitada' : ''}</p>
+          <p>{activityCountries[filter.country]} · {activity.year}{filter.bounds ? ' · Área delimitada' : ''}</p>
         </div>
         {#if years.length > 1}
-          <label>{isCalendar ? 'Ano observado' : 'Ano de referência'}
+          <label>Ano observado
             <select class="data-control" value={activity.year} onchange={changeYear}>
               {#each [...years].reverse() as year (year)}<option value={year}>{year}</option>{/each}
             </select>
@@ -266,58 +223,56 @@
       </div>
       <div class="calendar-toolbar">
         {@render monthNavigation()}
-        {#if isCalendar && monthSummary.critical}<span class="critical-label"><Flame size={15} aria-hidden="true" /> Período crítico</span>{/if}
+        <button type="button" class="button button-outline" onclick={exportRecorte}>
+          <Download size={16} aria-hidden="true" /> Exportar mês em CSV
+        </button>
+        {#if monthSummary.critical}<span class="critical-label"><Flame size={15} aria-hidden="true" /> Período crítico</span>{/if}
       </div>
-      {#if isCalendar}
-        <dl class="metrics" aria-live="polite" aria-label="Indicadores do mês">
-          <div><dt>Focos detectados</dt><dd>{formatCount.format(monthSummary.detections)}</dd></div>
-          <div><dt>Média diária</dt><dd>{formatMetric.format(monthSummary.daily_average)}</dd></div>
-          <div><dt>Dias acima do padrão</dt><dd>{monthSummary.unusual_days}</dd></div>
-          <div><dt>Incêndios notificados</dt><dd class:unavailable={monthSummary.reported_incidents == null}>{monthSummary.reported_incidents == null ? 'Sem fonte' : formatCount.format(monthSummary.reported_incidents)}</dd></div>
-        </dl>
-        <div class="calendar-results">
-          <section class="day-panel" aria-label="Calendário diário">
-            <div class="day-grid" role="group" aria-label="Selecionar dia do mês">
-              {#each weekdays as weekday (weekday)}<span class="weekday">{weekday}</span>{/each}
-              {#each Array(leadingDays) as _}<span aria-hidden="true"></span>{/each}
-              {#each monthDays as row (row.date)}
-                {@const level = row.intensity_level}
-                {@const label = formatDate.format(fromDate(row.date)) + ' · ' + formatCount.format(row.detections) + ' focos' + (row.unusual ? ' · acima do padrão' : '')}
-                <button type="button" class="day" class:unusual={row.unusual} class:empty-cell={level === 0} class:light-cell={level >= 3} style:--day-color={calendarColors[level - 1]}
-                  aria-pressed={day.date === row.date} aria-label={label} title={label} onclick={() => { selectedDate = row.date; }}>
-                  <span>{Number(row.date.slice(-2))}{#if row.unusual}<span class="flag" aria-hidden="true">!</span>{/if}</span>
-                  <small>{formatCount.format(row.detections)}</small>
-                </button>
-              {/each}
-            </div>
-            <div class="day-key">
-              <span>Menos focos</span>
-              <span class="day-ramp" aria-hidden="true">{#each calendarColors as color (color)}<i style:background={color}></i>{/each}</span>
-              <span>{page.dayLegend}</span><span><b aria-hidden="true">!</b> Acima do padrão</span>
-            </div>
-          </section>
-          {@render mapPanel()}
-        </div>
-        <section class="history" aria-labelledby="history-title">
-          <div class="panel-header"><h3 id="history-title">{page.history}</h3><span>{formatCount.format(annualTotal)} focos no ano</span></div>
-          {#if baselineYears.length}
-            <div class="chart-key"><span class="observed">{activity.year} observado</span><span class="projected">{page.reference}</span></div>
-            <p>Referência dos mesmos meses em {baselineYears.join(', ')}.</p>
-            {#if monthSummary.anomaly != null}
-              <p><strong>{signed.format(monthSummary.anomaly)} focos</strong> em {monthName(activeMonth)} frente à média de {formatMetric.format(monthSummary.baseline_average)}{monthSummary.anomaly_pct == null ? '' : ' (' + signed.format(monthSummary.anomaly_pct) + '%)'}.</p>
-            {/if}
-          {:else}
-            <p>{page.historyUnavailable} {years.length === 1 ? 'Ano disponível neste recorte: ' + activity.year + '.' : ''}</p>
-          {/if}
-          <ActivityTrend roomy data={historical} referenceLabel={baselineYears.length ? page.reference : undefined} title="Detecções mensais" wide />
+      <dl class="metrics" aria-live="polite" aria-label="Indicadores do mês">
+        <div><dt>Focos detectados</dt><dd>{formatCount.format(monthSummary.detections)}</dd></div>
+        <div><dt>Média diária</dt><dd>{formatMetric.format(monthSummary.daily_average)}</dd></div>
+        <div><dt>Dias acima do padrão</dt><dd>{monthSummary.unusual_days}</dd></div>
+        <div><dt>Incêndios notificados</dt><dd class:unavailable={monthSummary.reported_incidents == null}>{monthSummary.reported_incidents == null ? 'Sem fonte' : formatCount.format(monthSummary.reported_incidents)}</dd></div>
+      </dl>
+      <div class="calendar-results">
+        <section class="day-panel" aria-label="Calendário diário">
+          <div class="day-grid" role="group" aria-label="Selecionar dia do mês">
+            {#each weekdays as weekday (weekday)}<span class="weekday">{weekday}</span>{/each}
+            {#each Array(leadingDays) as _}<span aria-hidden="true"></span>{/each}
+            {#each monthDays as row (row.date)}
+              {@const level = row.intensity_level}
+              {@const label = formatDate.format(fromDate(row.date)) + ' · ' + formatCount.format(row.detections) + ' focos' + (row.unusual ? ' · acima do padrão' : '')}
+              <button type="button" class="day" class:unusual={row.unusual} class:empty-cell={level === 0} class:light-cell={level >= 3} style:--day-color={calendarColors[level - 1]}
+                aria-pressed={day.date === row.date} aria-label={label} title={label} onclick={() => { selectedDate = row.date; }}>
+                <span>{Number(row.date.slice(-2))}{#if row.unusual}<span class="flag" aria-hidden="true">!</span>{/if}</span>
+                <small>{formatCount.format(row.detections)}</small>
+              </button>
+            {/each}
+          </div>
+          <div class="day-key">
+            <span>Menos focos</span>
+            <span class="day-ramp" aria-hidden="true">{#each calendarColors as color (color)}<i style:background={color}></i>{/each}</span>
+            <span>{page.dayLegend}</span><span><b aria-hidden="true">!</b> Acima do padrão</span>
+          </div>
         </section>
-        <details class="method"><summary>Como a atividade é medida</summary><p>{page.method} {page.zero}</p><p>{page.detectionNote}</p></details>
-      {:else}
         {@render mapPanel()}
-        <p class="method">{page.seasonMethod}</p>
-      {/if}
+      </div>
+      <section class="history" aria-labelledby="history-title">
+        <div class="panel-header"><h3 id="history-title">{page.history}</h3><span>{formatCount.format(annualTotal)} focos no ano</span></div>
+        {#if baselineYears.length}
+          <div class="chart-key"><span class="observed">{activity.year} observado</span><span class="reference">{page.reference}</span></div>
+          <p>Referência dos mesmos meses em {baselineYears.join(', ')}.</p>
+          {#if monthSummary.anomaly != null}
+            <p><strong>{signed.format(monthSummary.anomaly)} focos</strong> em {monthName(activeMonth)} frente à média de {formatMetric.format(monthSummary.baseline_average)}{monthSummary.anomaly_pct == null ? '' : ' (' + signed.format(monthSummary.anomaly_pct) + '%)'}.</p>
+          {/if}
+        {:else}
+          <p>{page.historyUnavailable} {years.length === 1 ? 'Ano disponível neste recorte: ' + activity.year + '.' : ''}</p>
+        {/if}
+        <ActivityTrend roomy data={historical} referenceLabel={baselineYears.length ? page.reference : undefined} title="Detecções mensais" wide />
+        <a class="button button-outline" href="#/historico">Abrir comparador histórico</a>
+      </section>
+      <details class="method"><summary>Como a atividade é medida</summary><p>{page.method} {page.zero}</p><p>{page.detectionNote}</p></details>
     </section>
-    {#if !isCalendar}<p class="limitation">{copy.limitation}</p>{/if}
   {/if}
 </section>
 
@@ -357,8 +312,6 @@
   .map-panel h3::first-letter { text-transform: uppercase; }
   .map-panel :global(.fire-map) { border-radius: var(--control-radius); }
   .map-panel :global(.map-legend) { padding: 9px 0 0; border-top: 0; }
-  .point-key { display: flex; align-items: center; gap: 7px; }
-  .point-key span { width: 7px; height: 7px; border-radius: 50%; background: #fee838; border: 1px solid #101b19; }
   .draw-button { padding: 6px 9px; font-size: .75rem; }
   .draw-button[aria-pressed='true'] { background: var(--accent-surface); }
   .draw-hint { border-left: 2px solid var(--accent); padding-left: 8px; }
@@ -382,12 +335,8 @@
   .chart-key > span { display: flex; gap: 5px; align-items: center; }
   .chart-key > span::before { content: ''; width: 16px; border-top: 3px solid var(--key, var(--accent)); }
   .chart-key .observed { --key: var(--heat); }
-  .chart-key .projected::before { border-top-style: dashed; }
-  .chart-key .range::before { border-top-width: 8px; opacity: .35; }
+  .chart-key .reference::before { border-top-style: dashed; }
   summary { font-size: .82rem; cursor: pointer; }
-  table { margin-top: 8px; width: 100%; border-collapse: collapse; font-size: .8rem; }
-  th, td { padding: 5px; border-bottom: 1px solid var(--border); text-align: left; }
-  .limitation { border-left: 2px solid var(--accent); padding-left: 10px; }
   @media (max-width: 1040px) { .calendar-results { grid-template-columns: 1fr; } }
   @media (max-width: 550px) {
     .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

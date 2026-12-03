@@ -3,7 +3,7 @@
   import { Search, X } from '@lucide/svelte';
   import { autocompleteTerritories, cachedSuggestions, loadTerritory, normalizePlaceQuery, rankTerritories } from '../data/territories.js';
 
-  let { territory, onSelect, onClear } = $props();
+  let { territory, onSelect, onClear, kind, inlineSelection = false } = $props();
   const id = $props.id();
   const areaFormat = new Intl.NumberFormat('pt-BR', { maximumSignificantDigits: 5 });
   let input;
@@ -17,15 +17,17 @@
   let failedPlace = $state(null);
   let boundaryRequest;
   const term = $derived(normalizePlaceQuery(query));
-  const results = $derived(term.length < 2 ? [] : rankTerritories(term, remote?.term === term ? remote.matches : []));
+  const searchLabel = $derived(({ city: 'Buscar cidade', state: 'Buscar estado ou província', country: 'Buscar país' })[kind] ?? 'Buscar cidade, estado ou país');
+  const results = $derived(term.length < 2 ? [] : rankTerritories(term, remote?.term === term && remote.kind === kind ? remote.matches : [], kind));
   const highlighted = $derived(results.findIndex(place => place.id === highlightedId));
   const expanded = $derived(open && term.length >= 2 && !pendingPlace);
 
   $effect(() => {
     const candidate = term;
-    const cached = cachedSuggestions(candidate);
+    const selectedKind = kind;
+    const cached = cachedSuggestions(candidate, selectedKind);
     const shouldSearch = expanded && !cached;
-    remote = cached ? { term: candidate, matches: cached } : null;
+    remote = cached ? { term: candidate, kind: selectedKind, matches: cached } : null;
     searchError = false;
     searching = shouldSearch;
     if (!shouldSearch) return;
@@ -33,8 +35,8 @@
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const matches = await autocompleteTerritories(candidate, controller.signal);
-        if (!controller.signal.aborted) remote = { term: candidate, matches };
+        const matches = await autocompleteTerritories(candidate, controller.signal, selectedKind);
+        if (!controller.signal.aborted) remote = { term: candidate, kind: selectedKind, matches };
       } catch {
         if (!controller.signal.aborted) searchError = true;
       } finally {
@@ -71,6 +73,7 @@
     failedPlace = null;
     highlightedId = null;
     query = event.currentTarget.value;
+    if (inlineSelection && territory) onClear();
     open = true;
   }
 
@@ -107,11 +110,11 @@
 
 <div class="territory-search">
   <div class="field">
-    <label class="sr-only" for={id}>Pesquisar cidade, estado ou país</label>
+    <label class="sr-only" for={id}>{searchLabel}</label>
     <div class="input-wrap">
       <Search size={18} aria-hidden="true" />
       <input bind:this={input} {id} class="data-control" type="search" role="combobox"
-        placeholder="Buscar cidade, estado ou país" value={query} maxlength="120" autocomplete="off"
+        placeholder={searchLabel} value={inlineSelection && territory ? territory.name : query} maxlength="120" autocomplete="off"
         aria-autocomplete="list" aria-expanded={expanded} aria-controls={id + '-results'}
         aria-activedescendant={expanded && results[highlighted] ? id + '-result-' + highlighted : undefined}
         oninput={edit} onfocus={() => { open = true; highlightedId = null; }} onblur={() => { open = false; }}
@@ -129,7 +132,7 @@
         {/each}
       </div>
       {#if searching}<p role="status">Buscando locais…</p>
-      {:else if searchError}<p role="status">A busca por cidades e estados está indisponível no momento.</p>
+      {:else if searchError}<p role="status">A busca de territórios está indisponível no momento.</p>
       {:else if !results.length}<p role="status">Nenhum território encontrado.</p>{/if}
     </div>
   </div>
@@ -142,10 +145,10 @@
     </p>
   {/if}
   {#if territory}
-    <div class="territory">
+    <div class="territory" class:inline-selection={inlineSelection}>
       <p aria-live="polite">
-        <strong>{territory.name}</strong> <span>· {territory.label}</span>
-        <span>· Área aproximada de {areaFormat.format(territory.area)} km²</span>
+        {#if !inlineSelection}<strong>{territory.name}</strong> · {/if}<span>{territory.label}{#if territory.context} · {territory.context}{/if}</span>
+        {#if !inlineSelection}<span>· Área aproximada de {areaFormat.format(territory.area)} km²</span>{/if}
       </p>
       <button type="button" class="clear" aria-label="Limpar território selecionado" onclick={clearTerritory}>
         <X size={17} aria-hidden="true" />
@@ -172,6 +175,7 @@
   .territory { display: flex; align-items: center; gap: 6px; border: 1px solid var(--accent-border);
     border-radius: var(--control-radius); padding: 4px 6px 4px 10px; background: var(--accent-surface); font-size: .85rem; }
   .territory p { margin: 0; }
+  .inline-selection { flex-basis: 100%; justify-content: space-between; padding: 0; border: 0; background: transparent; }
   .clear { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0;
     border-radius: var(--control-radius); background: transparent; color: var(--muted); cursor: pointer; }
   .clear:hover { background: var(--background); color: var(--text); }

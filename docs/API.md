@@ -58,6 +58,14 @@ Resposta `200`:
 
 O exemplo foi abreviado. A lista completa inclui Argentina, Bolívia, Brasil, Chile, Colômbia, Equador, Guiana, Paraguai, Peru, Suriname, Uruguai e Venezuela.
 
+### `GET /api/archive`
+
+Retorna `revision` e `partitions`, a lista de recortes por `country`, `sensor` e `year`. A revisão é usada pelo índice vetorial para detectar alterações no acervo ou no código de agregação.
+
+### `GET /api/states`
+
+Retorna as siglas e os nomes das 27 unidades federativas e o `archive_year` usado pelos resumos. `GET /api/fires` e `GET /api/summary` aceitam `state=CE` e outras siglas para filtrar as coordenadas no contorno estadual. Esse filtro restringe os dados ao Brasil e pode combinar com datas, sensor, caixa geográfica, turno e FRP. A malha interna usa a divisão por UF e a qualidade intermediária da [API de Malhas do IBGE](https://servicodados.ibge.gov.br/api/docs/malhas?versao=3).
+
 ### `GET /api/demo-session`, `POST /api/demo-session` e `DELETE /api/demo-session`
 
 `GET` verifica o cookie, `POST` com corpo JSON `{}` inicia a demonstração e `DELETE` encerra a sessão. Todos retornam `200` e `{"active":true}` ou `{"active":false}`. A resposta usa `Cache-Control: no-store`. O Flask assina o cookie `previa_demo` com uma chave gerada no início do processo. O cookie usa `HttpOnly` e `SameSite=Lax`. A sessão serve para a navegação demonstrativa do frontend.
@@ -116,11 +124,15 @@ A interface usa `format=count` para obter `total` e `revision`. A camada de foco
 
 Em `layer=heat`, `metric` define o peso da camada e acrescenta um sexto elemento em cada tupla. Use `detections` (padrão), `frp` (soma em MW), `night` (contagem noturna) ou `high` (contagem de alta confiança). A contagem original e o total do recorte são mantidos.
 
+### `GET /api/map/export.csv`
+
+Baixa as detecções individuais do recorte em CSV UTF-8, com separador ponto e vírgula. Aceita `sensor`, `country`, `start_date`, `end_date`, `bbox`, `clip` e `territory`, com os mesmos filtros da consulta de focos. Cada linha inclui data UTC, sensor, país, longitude, latitude, potência radiativa em MW e classe de confiança. A coluna de potência fica vazia quando a medição é inválida ou ausente.
+
 ### `GET /api/map/tiles/{mode}/{zoom}/{x}/{y}.png`
 
 Retorna um PNG transparente para um bloco Web Mercator de 256 pixels lógicos. O nível de zoom aceito vai de 0 a 22. Os modos `circle` e `pixel` desenham todas as detecções no bloco em imagens de 512 × 512. Quando símbolos se sobrepõem, o desenho preserva a confiança mais alta. No modo `cluster`, os grupos são calculados por bloco e zoom com círculos de tamanho fixo. As bordas incluem marcadores vizinhos que cruzam o limite.
 
-`heat` retorna uma imagem de 256 × 256 com densidade ponderada. Aceita `metric=detections|frp|night|high` e `palette=default|accessible`. A opção `accessible` usa a rampa Cividis. O cálculo inclui margem geográfica ao redor do bloco e usa a mesma escala em todo o mapa para um mesmo zoom, métrica e duração do intervalo. `dots` desenha círculos de aproximadamente 2 pixels lógicos usando todas as posições do recorte, com `bbox` para aplicar o limite geográfico. É a camada usada pelo mapa sazonal do Previsor.
+`heat` retorna uma imagem de 256 × 256 com densidade ponderada. Aceita `metric=detections|frp|night|high` e `palette=default|accessible`. A opção `accessible` usa a rampa Cividis. O cálculo inclui margem geográfica ao redor do bloco e usa a mesma escala em todo o mapa para um mesmo zoom, métrica e duração do intervalo. `dots` desenha círculos de aproximadamente 2 pixels lógicos usando todas as posições do recorte, com `bbox` para aplicar o limite geográfico.
 
 Aceita filtros de país, sensor e datas, além de `clip` para delimitar a camada. O navegador reutiliza imagens por até 30 segundos. A interface inclui `v` com a revisão ou o ETag da consulta de dados para trocar os blocos ao detectar mudanças.
 
@@ -130,7 +142,7 @@ Requer `start_date` e `end_date` inclusivos, com até 367 dias. `step` aceita `d
 
 ### `GET /api/activity`
 
-Fornece Calendário e Previsor. Aceita `country`, `sensor`, `bbox` sem cruzamento do antimeridiano e `year`. O recorte é intersectado com a América do Sul. Sem `year`, seleciona o ano mais recente que tenha os arquivos requeridos para todos os países e sensores do filtro. Retorna `400` para um ano que não esteja nessa lista e `503` quando não houver acervo compatível.
+Fornece as observações do Calendário. Aceita `country`, `sensor`, `bbox` sem cruzamento do antimeridiano e `year`. O recorte é intersectado com a América do Sul. Sem `year`, seleciona o ano mais recente que tenha os arquivos requeridos para todos os países e sensores do filtro. Retorna `400` para um ano que não esteja nessa lista e `503` quando não houver acervo compatível.
 
 | Campo | Conteúdo |
 | --- | --- |
@@ -139,14 +151,38 @@ Fornece Calendário e Previsor. Aceita `country`, `sensor`, `bbox` sem cruzament
 | `months` | Total, média diária, `critical`, `start_date`, `end_date`, `peak_date`, `unusual_days`, notificações e comparação histórica. |
 | `baseline_years`, `baseline_average`, `anomaly`, `anomaly_pct` | Anos de referência e valores por mês. Requer pelo menos dois anos anteriores compatíveis. Diferença percentual fica nula se a média for zero. |
 | `total_detections`, `reported_incidents`, `bounds` | Total anual, notificações oficiais e limites sugeridos do mapa. Notificações são nulas com o acervo atual. |
-| `forecast` | `training_days`, `evaluation_windows`, `mae` e estimativas diárias com `date`, `estimate`, `lower` e `upper`. Nulo para recorte sem detecções. |
-| `seasonal` | `year`, `reference_year`, `method=seasonal_naive` e meses com `estimate`, `reference_start_date` e `reference_end_date`. |
+
+### `GET /api/forecast/models`
+
+Lista os modelos por identificador em `models` e indica o padrão em `default_model`. Cada modelo informa nome, descrição, frequência, tamanho da janela de treinamento e horizontes padrão e máximo.
+
+### `GET /api/forecast`
+
+Aceita os mesmos filtros de `/api/activity`, além de `model` e `horizon`. A projeção começa depois de 31 de dezembro do ano observado, em UTC. Modelos desconhecidos, horizontes fora dos limites ou anos incompatíveis retornam `400`.
+
+| `model` | Método | `horizon` |
+| --- | --- | --- |
+| `holt_winters` (padrão) | Holt-Winters aditivo com tendência amortecida e ciclo semanal. Ajusta os últimos 182 dias. | 1 a 28 dias, padrão 14 |
+| `weekday_average` | Média das últimas quatro ocorrências do dia da semana. | 1 a 28 dias, padrão 14 |
+| `weekly_naive` | Repete as contagens da última semana observada. | 1 a 28 dias, padrão 14 |
+| `seasonal_linear` | Regressão linear com tendência e efeitos por dia da semana, ajustada aos últimos 84 dias. | 1 a 28 dias, padrão 14 |
+| `annual_naive` | Repete cada total mensal observado no mesmo mês do ano seguinte. | 1 a 12 meses, padrão 12 |
+
+Exemplo: `GET /api/forecast?country=brasil&sensor=viirs&year=2025&model=holt_winters&horizon=14`.
+
+A resposta informa `model`, `frequency`, `reference_year`, `available_years`, `horizon` e `training_periods`. Com `status=ok`, `predictions` traz `date`, `estimate`, `lower` e `upper` por período. Nos modelos diários, `mae` é o erro absoluto médio em focos por dia, medido nas `evaluation_windows` retrospectivas. No modelo mensal, `date` representa o primeiro dia do mês, as datas de referência vêm em `reference_start_date` e `reference_end_date`, e `mae`, `lower` e `upper` são nulos. Um recorte sem detecções retorna `status=no_detections` e uma lista vazia de estimativas.
+
+`observed` traz a data e a contagem de detecções no mesmo recorte, com os últimos 28 dias do ano de referência nos modelos diários e os 12 meses no modelo anual. Essa série também é retornada para recortes sem detecções.
+
+Clientes que usavam os campos `forecast` e `seasonal` de `/api/activity` passam a consultar `/api/forecast` com `weekday_average` e `annual_naive`, respectivamente.
 
 Veja os cálculos, a cobertura e a relação com a proposta original na [metodologia da prevIA](METODOLOGIA.md).
 
 ### `GET /api/summary`
 
 Aplica os filtros `sensor`, `country`, `start_date`, `end_date` e `bbox` aos Parquet. A API calcula todos os indicadores e agrupamentos durante a mesma requisição e devolve o resultado completo em uma única resposta.
+
+O parâmetro opcional `territory` aceita o identificador retornado por `POST /api/map/territories`. As métricas incluem apenas os pontos dentro do contorno, respeitando os demais filtros. Se o contorno expirar, a API retorna `404` e o cliente pode cadastrá-lo novamente.
 
 `by_hour` agrupa horários de aquisição válidos em UTC. `by_frp_band` agrupa potências em cinco faixas com cortes em 10, 50, 100 e 500 MW. `frp_distribution` retorna a quantidade de medições válidas, a mediana, os percentis 90 e 99 e o máximo.
 
@@ -183,6 +219,8 @@ Resposta `200`:
 ```
 
 `average_daily_detections` usa os dias com registros no recorte. `peak_day` identifica a maior contagem diária. Os agrupamentos por país e mês e por sensor e mês incluem contagem e soma dos valores válidos de FRP. `by_daynight` distingue `day`, `night` e `unknown`. Em `by_satellite`, `unknown` indica que o Parquet não identificou o satélite. As classes `high`, `medium` e `low` resumem as escalas de confiança dos sensores para visualização.
+
+`GET /api/fires` e `GET /api/summary` também aceitam `daynight=day|night` e `min_frp_mw` como valor numérico finito e não negativo. Os filtros se combinam entre si, com o país, o sensor, as datas e a área. O mínimo é inclusivo e considera apenas medidas válidas de FRP.
 
 ## Erros
 

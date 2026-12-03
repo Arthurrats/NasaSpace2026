@@ -27,7 +27,6 @@ export const coverage = [
 export const faq = [
   { question: 'O que um foco de calor representa?', answer: 'É uma detecção de calor registrada pelo satélite em uma posição e um instante. Um mesmo incêndio pode gerar várias detecções, e a contagem do painel se refere aos focos registrados.' },
   { question: 'O mapa mostra incêndios em tempo real?', answer: 'A plataforma consulta o acervo histórico local de 2025. Os mapas e gráficos interativos desta página usam amostras ilustrativas identificadas na interface.' },
-  { question: 'Como o Previsor calcula as projeções?', answer: 'A projeção diária usa a atividade recente do acervo e estima os 14 dias após a série observada. O cenário sazonal usa a distribuição dos focos do mesmo mês do ano de referência. Ambas as projeções servem à análise exploratória.' },
   { question: 'O que a potência radiativa (FRP) mede?', answer: 'A FRP estima a potência da radiação emitida pelo fogo na área detectada e é expressa em megawatts. Na plataforma, você pode comparar suas medições por período, sensor e região.' },
 ];
 
@@ -96,6 +95,6 @@ export const landingCopy = {
   teamDescription: 'Programação, matemática aplicada e análise de dados.',
   teamList: 'Equipe de desenvolvimento',
   closingTitle: 'Explore o histórico de focos',
-  closingDescription: 'Use a conta demonstrativa para consultar mapas, séries, calendário e projeções da plataforma.',
+  closingDescription: 'Use a conta demonstrativa para consultar mapas, séries históricas e o calendário de atividade.',
   closingAction: 'Entrar na plataforma',
 };

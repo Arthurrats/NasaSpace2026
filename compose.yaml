@@ -1,5 +1,10 @@
 name: vigia-terra
 
+x-ollama-models: &ollama-models
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+  OLLAMA_THINK_MODEL: ${OLLAMA_THINK_MODEL:-qwen3:1.7b}
+  OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-qwen3-embedding:0.6b}
+
 services:
   frontend:
     build:
@@ -11,6 +16,8 @@ services:
       - "127.0.0.1:${PORT_FRONTEND:-8080}:80"
     depends_on:
       backend:
+        condition: service_healthy
+      mcp:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
@@ -52,6 +59,86 @@ services:
       timeout: 3s
       retries: 5
 
+  ollama:
+    image: ollama/ollama:0.40.18
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "127.0.0.1:${PORT_OLLAMA:-11435}:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ollama-init:
+    image: ollama/ollama:0.40.18
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *ollama-models
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for model in "$$OLLAMA_MODEL" "$$OLLAMA_THINK_MODEL" "$$OLLAMA_EMBED_MODEL"; do
+          if ollama show -- "$$model" >/dev/null 2>&1; then
+            printf 'Modelo disponível: %s\n' "$$model"
+          else
+            printf 'Baixando modelo: %s\n' "$$model"
+            ollama pull -- "$$model"
+            ollama show -- "$$model" >/dev/null
+          fi
+        done
+
+  mcp:
+    image: vigia-terra-mcp:local
+    build: ./mcp_server
+    depends_on:
+      backend:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      ollama-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *ollama-models
+      MCP_HOST: "0.0.0.0"
+      PREVIA_BACKEND_URL: http://backend:5000
+      PREVIA_OLLAMA_URL: http://ollama:11434
+      PREVIA_QDRANT_URL: http://qdrant:6333
+    ports:
+      - "127.0.0.1:${PORT_MCP:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  rag-index:
+    image: vigia-terra-mcp:local
+    pull_policy: never
+    command: ["python", "-m", "previa_mcp.index_archive"]
+    depends_on:
+      mcp:
+        condition: service_healthy
+    environment:
+      PREVIA_BACKEND_URL: http://backend:5000
+      PREVIA_OLLAMA_URL: http://ollama:11434
+      PREVIA_QDRANT_URL: http://qdrant:6333
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-qwen3-embedding:0.6b}
+
   research:
     profiles: [research]
     build: ./research
@@ -69,3 +156,7 @@ services:
 
 networks:
   research:
+
+volumes:
+  ollama_models:
+  qdrant_data:

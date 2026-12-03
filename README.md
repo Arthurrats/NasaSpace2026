@@ -12,10 +12,12 @@ Abra a aplicação, clique em **Login** e selecione **Entrar com conta demo**. O
 | Login | `/#/login` | Iniciar a sessão demonstrativa e abrir a plataforma. |
 | Dashboard | `/#/painel` | Explorar indicadores, séries históricas e comparativos 2D e 3D da América do Sul. |
 | Países | `/#/paises` | Comparar até nove setores geográficos de um país e filtrar os indicadores por setor. |
-| Mapa de focos | `/#/mapa` | Navegar pela cartografia e alternar entre densidade, grupos, pixels e círculos. |
+| Mapa de focos | `/#/mapa` | Navegar pela cartografia, alternar entre densidade, grupos, pixels e círculos e exportar as detecções do recorte em CSV. |
 | Timelapse | `/#/timelapse` | Reproduzir a distribuição de focos ao longo de um período. |
-| Previsor | `/#/previsor` | Consultar uma projeção de 14 dias e o cenário espacial mensal do ciclo seguinte. |
-| Calendário | `/#/calendario` | Comparar dias e meses, identificar picos e investigar a atividade de uma área de interesse. |
+| Comparar regiões | `/#/comparativo` | Comparar dois países, territórios ou áreas desenhadas com os mesmos filtros de período e sensor. |
+| Comparador histórico | `/#/historico` | Comparar dois períodos de 2025 no mesmo território com indicadores, gráficos e mapas. |
+| Previsor | `/#/previsor` | Escolher modelo, área, sensor e horizonte, consultar o gráfico e exportar estimativas. |
+| Calendário | `/#/calendario` | Comparar dias e meses, identificar picos e exportar os totais diários do mês selecionado. |
 
 A página inicial abre com um mapa ilustrativo que permite alternar entre a América do Sul e países de exemplo. A seção Recursos permite trocar o intervalo da série temporal, selecionar dias no calendário e destacar um país no comparativo. As demais seções apresentam impactos das queimadas, cobertura do acervo, fluxo de análise, casos de uso, equipe e perguntas frequentes expansíveis.
 
@@ -76,14 +78,15 @@ Os cartões do mês exibem focos detectados, média diária, dias acima do padr�
 
 Com o acervo atual, o gráfico mensal e os alertas retrospectivos funcionam em 2025. A comparação plurianual fica indisponível até que haja anos anteriores suficientes. Um dia com zero registros pode incluir lacunas de observação.
 
-## Previsor
+## Previsões pela API
 
-As projeções são exploratórias e usam os registros locais da área e do sensor escolhidos. O recorte por desenho ou coordenadas funciona também nesta página. A projeção diária e a sazonal são calculadas no backend.
+O backend estima totais de detecções após o fim do ano observado. Consulte `GET /api/forecast/models` para listar os modelos e envie a escolha no parâmetro `model` de `GET /api/forecast`. Holt-Winters aditivo é o padrão. O catálogo também oferece média por dia da semana, modelos sazonais semanal e anual, e regressão linear sazonal. Cada modelo é uma estratégia registrada em `backend/app/analysis/forecast.py`.
 
-- **Série diária** projeta os 14 dias seguintes ao fim do ano selecionado. Para cada dia, usa a média das últimas quatro ocorrências do mesmo dia da semana. A faixa empírica usa os percentis 10 e 90 dos erros por horizonte, obtidos ao simular previsões em janelas anteriores. A tela mostra o erro absoluto médio retrospectivo em focos por dia e uma tabela de estimativas com seus limites. A faixa descreve o desempenho no acervo usado.
-- **Modelo sazonal** repete a contagem e a distribuição do mesmo mês do ano de referência para o ciclo seguinte. O backend retorna o ano projetado, as datas observadas usadas no mapa e a contagem estimada por mês. A camada desenha pontos pequenos com dados de todas as detecções dentro do recorte e carrega cada bloco separadamente. Pontos próximos podem se sobrepor.
+```powershell
+curl.exe "http://localhost:5000/api/forecast?country=brasil&sensor=viirs&year=2025&model=holt_winters&horizon=14"
+```
 
-Com o acervo atual, o Previsor usa 2025 e projeta os primeiros 14 dias e o ciclo mensal de 2026. Para operações de alerta e emergência, consulte observações atualizadas e fontes oficiais.
+Os modelos diários retornam erro absoluto médio retrospectivo e limites empíricos por data. O modelo mensal usa o mesmo mês do ano de referência. [Contrato da API](docs/API.md)
 
 ## Dados e arquitetura
 
@@ -94,13 +97,13 @@ Com o acervo atual, o Previsor usa 2025 e projeta os primeiros 14 dias e o ciclo
 | `backend/app/app.py` | Instância Flask, configuração da sessão e registro das rotas. |
 | `backend/app/models/` | Modelos de detecção e paginação usados pela API. |
 | `backend/app/data/` | Leitura dos Parquet, partições do acervo e consultas de observações por área e data. |
-| `backend/app/analysis/` | Métricas, séries temporais, setores e projeções do Previsor. |
+| `backend/app/analysis/` | Métricas, séries temporais, setores e modelos de previsão. |
 | `backend/app/maps/` | Contornos geográficos, marcadores, grades de calor e renderização dos blocos do mapa. |
 | `dados/parquet/` | Partições por sensor, ano e país. O backend monta esse diretório como somente leitura no Docker. |
 | `docs/` | [Contrato HTTP da API](docs/API.md), [guia de design](docs/DESIGN.md), [Docker Compose Watch](docs/DOCKER.md) e [metodologia dos dados e projeções](docs/METODOLOGIA.md). |
 | `research/` | Ambiente independente para experimentos em notebooks. [Guia de pesquisa](research/README.md) |
 
-Os países do acervo são Argentina, Bolívia, Brasil, Chile, Colômbia, Equador, Guiana, Paraguai, Peru, Suriname, Uruguai e Venezuela. O identificador do país vem do nome da partição. Os mapas posicionam cada detecção pela latitude e longitude informadas no registro. O Calendário e o Previsor descobrem anos adicionais quando encontram as partições da combinação de país e sensor, seguindo os nomes abaixo. O Dashboard, o Mapa e o Timelapse exibem o período de 2025 na interface atual.
+Os países do acervo são Argentina, Bolívia, Brasil, Chile, Colômbia, Equador, Guiana, Paraguai, Peru, Suriname, Uruguai e Venezuela. O identificador do país vem do nome da partição. Os mapas posicionam cada detecção pela latitude e longitude informadas no registro. O Calendário e a API de previsão descobrem anos adicionais quando encontram as partições da combinação de país e sensor, seguindo os nomes abaixo. O Dashboard, o Mapa e o Timelapse exibem o período de 2025 na interface atual.
 
 ```text
 dados/parquet/modis/modis_2025_Brazil.parquet
@@ -117,7 +120,7 @@ Com o Docker em execução, use estes comandos na raiz.
 
 ```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-docker compose up --build -d --wait
+docker compose up --build -d
 ```
 
 Abra [a aplicação](http://127.0.0.1:8080/) e confira [a saúde da API](http://127.0.0.1:8080/api/health). Se `PORT_FRONTEND` estiver definido no seu `.env`, use essa porta. O Nginx serve o frontend e encaminha `/api/` ao Flask. Para recompilar ao salvar, use `docker compose up --build --watch` em um terminal na raiz. O Compose reconstrói o serviço cuja pasta mudou. [Guia Docker](docs/DOCKER.md)
@@ -133,6 +136,10 @@ Abra [a aplicação](http://127.0.0.1:8080/) e confira [a saúde da API](http://
 | `VITE_GOOGLE_MAP_ID` | Identificador do mapa Google usado no build | `DEMO_MAP_ID` |
 
 Para ativar o Google Maps, configure a chave e reconstrua o frontend. Como o Vite inclui a chave no código enviado ao navegador, a configuração da chave deve restringir seu uso aos domínios e à API do projeto. A cartografia local fica disponível sem chave.
+
+### Ollama e MCP
+
+O Compose executa o Ollama em um contêiner para atender à página **Assistente** (`#/assistente`). Configure `OLLAMA_MODEL` no `.env` para escolher o modelo principal. Na inicialização, o Compose reaproveita os modelos já presentes no volume do Ollama e baixa os que faltarem antes de iniciar o MCP. [Guia do MCP](docs/MCP.md)
 
 ### Desenvolvimento local sem Docker
 
