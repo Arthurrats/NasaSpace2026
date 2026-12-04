@@ -50,6 +50,9 @@ def structured_plan(parameters: QueryOptionsUnion) -> QueryPlan:
     fields = parameters.model_dump(
         mode="json", exclude={"operation"}, exclude_none=True
     )
+    if parameters.operation == "hotspots":
+        scope = {key: value for key, value in fields.items() if key not in {"limit", "offset"}}
+        return "pontos_maior_frp", {"recorte": scope, "limit": parameters.limit, "offset": parameters.offset}
     if parameters.operation == "power":
         return "consultar_frp", {"recorte": fields}
     if parameters.operation == "summary":
@@ -117,14 +120,14 @@ async def followup_plan(
     elif (
         NEXT_PAGE.fullmatch(question)
         and context.has_more
-        and parameters.operation in {"detections", "series"}
+        and parameters.operation in {"detections", "series", "hotspots"}
     ):
         offset = parameters.offset + parameters.limit
         if offset <= 1_000_000_000:
             return structured_plan(parameters.model_copy(update={"offset": offset}))
     if not updates:
         return None
-    if parameters.operation in {"detections", "series"}:
+    if parameters.operation in {"detections", "series", "hotspots"}:
         updates["offset"] = 0
     return structured_plan(
         type(parameters).model_validate({**parameters.model_dump(), **updates})

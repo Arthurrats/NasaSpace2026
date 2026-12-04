@@ -18,7 +18,7 @@ const power = value => Number.isFinite(value) ? formatNumber(value) + ' MW' : '�
 const country = value => countries[value] ?? (value ? value[0].toUpperCase() + value.slice(1) : '—');
 
 export function describeFilters(filters = {}) {
-  const area = filters.state_name ?? (filters.state ? 'UF ' + filters.state
+  const area = filters.state_name ?? (filters.region ? filters.region[0].toUpperCase() + filters.region.slice(1) : filters.state ? 'UF ' + filters.state
     : filters.country && filters.country !== 'all' ? country(filters.country) : null);
   const sensor = filters.sensor && filters.sensor !== 'all' ? filters.sensor.toUpperCase() : null;
   const period = filters.start_date || filters.end_date
@@ -39,6 +39,7 @@ export function describeQuery({ tool, arguments: args, data }) {
 
 export function metrics(query) {
   const data = query.data;
+  if (data.indicators) return data.indicators.map(({ label, value }) => [label, formatNumber(value)]);
   if (query.tool === 'consultar_frp') {
     const distribution = data.frp_distribution ?? {};
     return [
@@ -58,7 +59,7 @@ export function metrics(query) {
 export function bars(query) {
   const { tool, data } = query;
   if (tool === 'consultar_setores') return data.data.map(row => ({ label: sectorNames[row.sector], value: row.detections }));
-  if (tool === 'comparar_recortes') return data.areas.map((area, index) => ({
+  if (['comparar_recortes', 'comparar_multiplos_recortes'].includes(tool)) return data.areas.map((area, index) => ({
     id: index, label: describeFilters(area.filters) || 'Recorte ' + (index + 1), value: area.total_detections,
   }));
   if (tool === 'consultar_frp') return data.by_frp_band.map(row => ({ label: bands[row.band], value: row.detections }));
@@ -110,11 +111,11 @@ export function table(query) {
     headers: ['País', 'Filtro', 'ISO'],
     rows: data.countries.map(row => [country(row.name), row.id, row.iso3]),
   };
-  if (tool === 'consultar_deteccoes') return {
+  if (['consultar_deteccoes', 'pontos_maior_frp'].includes(tool)) return {
     headers: ['Data', 'País', 'Sensor', 'Latitude', 'Longitude', 'FRP'],
     rows: data.data.map(row => [displayDate(row.date), country(row.country), row.sensor, row.latitude, row.longitude, power(row.frp_mw)]),
   };
-  if (tool === 'comparar_recortes') return {
+  if (['comparar_recortes', 'comparar_multiplos_recortes'].includes(tool)) return {
     headers: ['Recorte', 'Detecções', 'FRP', 'Dia de pico'],
     rows: data.areas.map((row, index) => [describeFilters(row.filters) || 'Recorte ' + (index + 1), formatNumber(row.total_detections), power(row.total_frp_mw), displayDate(row.peak_day?.date)]),
   };
@@ -130,7 +131,7 @@ export function table(query) {
     headers: ['Início', 'Fim', 'Detecções', 'Tipo'],
     rows: seriesRows(query).map(row => [
       displayDate(row.start_date ?? row.date), row.end_date ? displayDate(row.end_date) : '—',
-      formatNumber(row.detections ?? row.estimate), row.estimate == null ? 'Observada' : 'Estimada',
+      formatNumber(row.detections ?? row.estimate), tool === 'media_movel_deteccoes' ? 'Média móvel' : row.estimate == null ? 'Observada' : 'Estimada',
     ]),
   };
 }

@@ -1,6 +1,7 @@
 <script>
   import { onDestroy, onMount, tick } from 'svelte';
   import { ArrowUp, Brain, ChevronDown, History, MessageSquare, Pencil, Pin, Plus, Sparkles, Square, Trash2, X } from '@lucide/svelte';
+  import OperationNarration from '../features/assistant/OperationNarration.svelte';
   import ActivityLog from '../features/assistant/ActivityLog.svelte';
   import AssistantResult from '../features/assistant/AssistantResult.svelte';
   import RagSources from '../features/assistant/RagSources.svelte';
@@ -212,19 +213,10 @@
 
 <svelte:window onstorage={syncConversations} />
 
-<div class="assistant-page">
-  <header class="page-heading">
-    <div>
-      <h1>Assistente PrevIA</h1>
-      <p>Converse ou consulte as detecções de satélite.</p>
-    </div>
-    <button class="button button-outline history-toggle" type="button" aria-expanded={historyOpen}
-      aria-controls="assistant-history" onclick={() => { historyOpen = !historyOpen; }}>
-      <History size={17} aria-hidden="true" /> Conversas <ChevronDown size={15} aria-hidden="true" />
-    </button>
-  </header>
+<svelte:head><title>Assistente · PrevIA</title></svelte:head>
 
-  <div class="workspace">
+<div class="assistant-page">
+  <div class="workspace" class:history-open={historyOpen}>
     <aside class="history-panel" class:open={historyOpen} id="assistant-history" aria-label="Histórico de conversas">
       <div class="history-top">
         <h2>Conversas</h2>
@@ -262,6 +254,12 @@
 
     <section class="chat" aria-label="Conversa com o assistente">
       <div class="chat-heading">
+        <button class="button button-outline history-toggle" type="button" aria-expanded={historyOpen}
+      aria-controls="assistant-history" onclick={() => { historyOpen = !historyOpen; }}>
+      <History size={17} aria-hidden="true" /> Conversas <ChevronDown size={15} aria-hidden="true" />
+    </button>
+        <div class="chat-title">
+          <span>Assistente PrevIA</span>
         {#if editingTitle && active}
           <form class="rename" onsubmit={renameConversation}>
             <input aria-label="Título da conversa" maxlength="72" bind:value={titleDraft} />
@@ -281,6 +279,7 @@
             </div>
           {/if}
         {/if}
+        </div>
       </div>
 
       <div class="transcript" bind:this={scroller}>
@@ -292,6 +291,9 @@
                   <div class="answer-label"><Sparkles size={17} aria-hidden="true" /><strong>PrevIA</strong>
                     {#if message.result?.model}<small>{message.result.model}{message.result.thinking ? ' · modo pensar' : ''}</small>{/if}
                   </div>
+                {/if}
+                {#if message.result}
+                  <OperationNarration events={message.result.events} />
                 {/if}
                 {#if message.content}<p>{message.content}</p>{/if}
                 {#if message.result}
@@ -311,6 +313,7 @@
 
         {#if pending && pending.id === activeId}
           <div class="latest-activity">
+            <OperationNarration events={pending.events} live />
             <ActivityLog events={pending.events} live />
             {#if pending.text}<p class="draft-reply">{pending.text}</p>{/if}
           </div>
@@ -318,6 +321,7 @@
         {#if errors[activeId]}
           {@const failure = errors[activeId]}
           <p class="notice" role="alert">{failure.message}</p>
+          <OperationNarration events={failure.events} />
           <ActivityLog events={failure.events} />
           <button class="button button-outline retry" type="button" disabled={Boolean(pending)}
             onclick={() => send(failure.retry)}>Tentar novamente</button>
@@ -367,13 +371,11 @@
 </dialog>
 
 <style>
-  .assistant-page { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; height: 100%; min-height: 530px; padding: var(--workspace-inset); }
-  .page-heading, .history-top, .chat-heading, .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .page-heading h1 { font-size: clamp(2.4rem, 4.5vw, 3.8rem); line-height: .98; }
-  .page-heading p { margin: 6px 0 0; font-size: .92rem; color: var(--muted); }
+  .assistant-page { display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; padding: clamp(6px, 1vw, 16px); }
+  .history-top, .chat-heading, .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .history-toggle { display: none; }
-  .workspace { display: grid; grid-template-columns: minmax(185px, .31fr) minmax(0, 1fr); gap: 12px; min-height: 0; }
-  .history-panel, .chat { min-height: 0; min-width: 0; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); }
+  .workspace { display: grid; grid-template-columns: clamp(200px, 22vw, 296px) minmax(0, 1fr); gap: 12px; min-height: 0; }
+  .history-panel, .chat { min-height: 0; min-width: 0; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); }
   .history-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 12px; }
   .history-top h2, .chat-heading h2 { font-size: 1.35rem; }
   .history-items { min-height: 0; overflow: auto; padding-block: 8px; }
@@ -394,7 +396,9 @@
   .muted { margin: 6px; }
   .chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--background); overflow: hidden; }
   .chat-heading { min-height: 55px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
-  .chat-heading h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-title { display: flex; align-items: center; justify-content: space-between; flex: 1; min-width: 0; flex-wrap: wrap; column-gap: 12px; }
+  .chat-title > span { color: var(--muted); font-size: .74rem; }
+  .chat-heading h2 { flex: 1; font-size: 1rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-actions { display: flex; }
   .rename { display: flex; width: 100%; min-width: 0; align-items: center; gap: 6px; }
   .rename input { min-width: 0; flex: 1; padding: 8px; color: var(--text); border-radius: var(--control-radius); border: 1px solid var(--border-strong); background: var(--background); }
@@ -406,21 +410,21 @@
   .think { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 7px 10px; border-radius: var(--control-radius); border: 1px solid var(--border); font-size: .81rem; }
   .think[aria-pressed='true'] { background: var(--accent-surface); border-color: var(--accent); }
   .think[aria-pressed='true'] :global(svg) { color: var(--accent); }
-  .messages { display: grid; gap: 18px; max-width: 850px; margin: 0 auto; padding: 0; list-style: none; }
+  .messages { display: grid; gap: 18px; max-width: 1200px; margin: 0 auto; padding: 0; list-style: none; }
   .messages li { min-width: 0; }
   .messages p { margin: 0; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .user { justify-self: end; max-width: min(88%, 600px); padding: 9px 13px; background: var(--accent-surface); border: 1px solid var(--accent-border); border-radius: var(--control-radius); }
+  .user { justify-self: end; max-width: min(88%, 600px); padding: 9px 13px; background: var(--accent-surface); border: 1px solid var(--accent-border); border-radius: 21px 21px 7px 21px; }
   .answer { display: grid; gap: 9px; }
   .answer-label { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
   .answer-label :global(svg) { color: var(--accent); }
   .answer-label small { color: var(--muted); font-size: .83rem; }
-  .latest-activity { max-width: 850px; margin: 16px auto 0; }
+  .latest-activity { max-width: 1200px; margin: 16px auto 0; }
   .draft-reply { margin: 8px 0 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
   .retry { margin-top: 6px; }
   .composer-options { display: flex; flex-wrap: wrap; gap: 6px; }
   .notice { margin: 8px 0; padding: 8px; border: 1px solid var(--critical); border-radius: var(--control-radius); color: var(--text); font-size: .85rem; }
-  .composer-wrap { width: min(100%, 890px); justify-self: center; padding: 8px 12px 10px; }
-  .composer { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--card-radius); background: var(--surface); }
+  .composer-wrap { width: min(100%, 1240px); justify-self: center; padding: 8px 12px 10px; }
+  .composer { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 24px; background: var(--surface); }
   .composer:focus-within { border-color: var(--accent); }
   textarea { width: 100%; padding: 6px; min-height: 48px; max-height: 150px; resize: vertical; border: 0; background: transparent; color: var(--text); font: inherit; }
   textarea:focus { outline: none; }
@@ -429,7 +433,7 @@
   .send:hover:enabled { background: var(--accent-hover); }
   .send:disabled { opacity: .45; cursor: default; }
   .composer-note { margin: 6px 0 0; color: var(--muted); font-size: .72rem; text-align: center; }
-  .delete-dialog { width: min(430px, calc(100% - 28px)); padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--card-radius); background: var(--surface); color: var(--text); }
+  .delete-dialog { width: min(430px, calc(100% - 28px)); padding: 18px; border: 1px solid var(--border-strong); border-radius: 24px; background: var(--surface); color: var(--text); }
   .delete-dialog::backdrop { background: #0e1715b3; }
   .delete-dialog h2 { font-size: 1.5rem; }
   .delete-dialog p { margin: 8px 0 0; overflow-wrap: anywhere; color: var(--muted); }
@@ -437,12 +441,15 @@
   .destructive { background: var(--critical); color: var(--on-accent); }
   .destructive:hover { background: color-mix(in srgb, var(--critical), var(--text) 12%); }
   @media (max-width: 760px) {
-    .assistant-page { padding: 12px; min-height: 510px; gap: 10px; }
-    .page-heading { flex-wrap: wrap; }
+    .assistant-page { padding: 6px; }
     .history-toggle { display: inline-flex; }
-    .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 6px; }
+    .workspace.history-open { grid-template-rows: auto minmax(0, 1fr); }
+    .chat-title { align-items: flex-start; flex-direction: column; }
+    .chat-title h2 { width: 100%; }
+    .chat, .history-panel { border-radius: 18px; }
     .history-panel { display: none; max-height: 220px; }
     .history-panel.open { display: grid; }
-    .chat { grid-row: 2; }
+    .history-open .chat { grid-row: 2; }
   }
 </style>

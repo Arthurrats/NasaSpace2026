@@ -20,7 +20,7 @@ def summary_revision():
 @api.get("/summary")
 @cached_response(summary_revision)
 def summary() -> tuple[dict, int]:
-    filters = {key: request.args[key] for key in ("sensor", "country", "start_date", "end_date", "bbox", "daynight", "min_frp_mw", "sector", "grid") if key in request.args}
+    filters = {key: request.args[key] for key in ("sensor", "country", "region", "start_date", "end_date", "bbox", "daynight", "min_frp_mw", "sector", "grid") if key in request.args}
     if state := requested_state():
         filters.update(state=state[0]["code"], state_name=state[0]["name"])
     country = request.args.get("country", "all").strip().lower()

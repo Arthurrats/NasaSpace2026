@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from .activity import Notifier
 from .pipeline import run_chat
 from .query_types import ConversationContext
+from .validation import MAX_MESSAGE_LENGTH, MAX_MESSAGES
 
 MAX_BODY = 36 * 1024
 NDJSON = "application/x-ndjson"
@@ -22,14 +23,15 @@ class Message(BaseModel):
 
     role: Literal["user", "assistant"]
     content: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_MESSAGE_LENGTH),
     ]
 
 
 class Prompt(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    messages: list[Message] = Field(min_length=1, max_length=10)
+    messages: list[Message] = Field(min_length=1, max_length=MAX_MESSAGES)
     think: bool = Field(default=False, strict=True)
     mode: Literal["auto", "chat"] = "auto"
     context: ConversationContext | None = None

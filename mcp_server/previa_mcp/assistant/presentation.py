@@ -4,11 +4,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..data.calendar import MONTHS
+from ..data.specialized import STATISTIC_VIEWS
 from .intent import wants_points
 from .query_plan import plain
 
 VIEWS = {
+    "pontos_maior_frp": ("Pontos com maior potência radiativa", ("table",)),
+    "comparar_multiplos_recortes": ("Comparação de recortes", ("table", "bars")),
+    **STATISTIC_VIEWS,
     "listar_paises": ("Países do acervo", ("table",)),
     "consultar_deteccoes": ("Registros de detecção", ("table",)),
     "resumir_deteccoes": ("Indicadores observados", ("metrics", "bars")),
@@ -21,21 +24,24 @@ VIEWS = {
     "consultar_previsao": ("Projeção exploratória", ("trend", "table")),
 }
 TEXT_ONLY = re.compile(
-    r"\b(?:so|apenas|somente) (?:em )?(?:texto|por escrito)\b|\bsem (?:grafico|visualizac|tabela)"
+    r"\b(?:so|apenas|somente) (?:em )?(?:texto|por escrito)\b|\bsem visualizac"
 )
 VIEW_ONLY = re.compile(
     r"\b(?:so|apenas|somente) (?:o |a |um |uma )?(?:grafico|tabela|visualizacao)\b|\bsem (?:texto|explicacao)\b"
 )
 CHART = re.compile(r"\b(?:grafico|grafica|visualizacao|em barras)\b")
 TABLE = re.compile(r"\btabela\b")
-MIXED = re.compile(
-    r"\b(?:explique|comente|resuma|interprete|explicacao|analise|texto)\b"
+NO_CHART = re.compile(
+    r"\bsem graficos?\b|\b(?:so|apenas|somente) (?:a |uma )?tabela\b"
 )
-COUNT = re.compile(r"\b(?:quantas|quantos|total|contagem)\b")
-PEAK = re.compile(r"\b(?:pico|mais deteccoes|maior atividade)\b")
+
+
+def charts_allowed(question: str) -> bool:
+    question = plain(question)
+    return not (TEXT_ONLY.search(question) or NO_CHART.search(question))
+
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 THOUSANDS = re.compile(r"\d{1,3}(?:\.\d{3})+")
-ZERO = re.compile(r"\b(?:nenhum[ao]?|zero|sem (?:registros|deteccoes))\b")
 ENERGY_UNIT = re.compile(r"\bmw\s*[h·×]", re.IGNORECASE)
 
 
@@ -66,7 +72,7 @@ def compact_data(data: dict) -> dict:
     return {
         key: value[:12] if isinstance(value, list) else value
         for key, value in data.items()
-        if key != "meta"
+        if key not in {"meta", "chart", "charts"}
     }
 
 
@@ -114,114 +120,6 @@ def is_grounded(message: str, queries: list[dict]) -> bool:
     return all(numbers_in(token) & values for token in NUMBER.findall(message))
 
 
-def format_count(total: int) -> str:
-    return f"{total:,}".replace(",", ".") + (
-        " detecção" if total == 1 else " detecções"
-    )
-
-
-def series_peak(query: dict) -> tuple[int, str] | None:
-    data = query["data"]
-    if query["tool"] != "consultar_serie":
-        return None
-    if not data["data"]:
-        return 0, "Não houve detecções nos períodos exibidos."
-    row = max(data["data"], key=lambda item: item["detections"])
-    start = row.get("start_date") or row["date"]
-    year, month, day = start.split("-")
-    if data["period"] == "month":
-        name = "março" if month == "03" else MONTHS[int(month) - 1]
-        label = f"{name} de {year}"
-    else:
-        label = f"{day}/{month}/{year}"
-        if data["period"] == "week":
-            label = f"a semana de {label}"
-    scope = (
-        "Nos períodos exibidos"
-        if data["pagination"]["has_more"] or data["pagination"]["offset"]
-        else "No recorte consultado"
-    )
-    total = row["detections"]
-    if not total:
-        return 0, f"{scope} não houve detecções."
-    return total, f"{scope}, o pico foi em {label}, com {format_count(total)}."
-
-
-def mentions_total(message: str, total: int) -> bool:
-    return total in numbers_in(message) or (
-        total == 0 and bool(ZERO.search(plain(message)))
-    )
-
-
-def scope_label(filters: dict) -> str:
-    place = (
-        filters.get("state_name") or filters.get("state") or filters.get("country", "")
-    )
-    sensor = filters.get("sensor")
-    return " · ".join(
-        value
-        for value in (
-            place.title() if place != "all" else "",
-            sensor.upper() if sensor and sensor != "all" else "",
-        )
-        if value
-    )
-
-
-def workflow_summary(queries: list[dict]) -> str:
-    facts = []
-    for query in queries:
-        tool, data = query["tool"], query["data"]
-        label = scope_label(data.get("filters", {}))
-        if tool == "comparar_recortes":
-            values = [
-                f"{scope_label(row['filters']) or f'Recorte {index}'} registrou {format_count(row['total_detections'])}"
-                for index, row in enumerate(data["areas"], 1)
-            ]
-            facts.append(" e ".join(values) + ".")
-        elif tool == "resumir_deteccoes":
-            dimension = query["arguments"].get("group_by")
-            if dimension in {"country", "sensor"} and (
-                rows := data.get(f"by_{dimension}")
-            ):
-                row = max(rows, key=lambda item: item["detections"])
-                ties = sum(item["detections"] == row["detections"] for item in rows)
-                if ties == 1:
-                    name = (
-                        row[dimension].upper()
-                        if dimension == "sensor"
-                        else row[dimension]
-                    )
-                    facts.append(
-                        f"{name} liderou o recorte com {format_count(row['detections'])}."
-                    )
-                else:
-                    facts.append(
-                        f"{ties} categorias empataram na maior contagem, com {format_count(row['detections'])} cada."
-                    )
-            else:
-                facts.append(
-                    f"O recorte de {label} soma {format_count(data['total_detections'])}."
-                    if label
-                    else f"O recorte soma {format_count(data['total_detections'])}."
-                )
-        elif (
-            tool == "consultar_frp"
-            and (value := data.get("frp_distribution", {}).get("median_mw")) is not None
-        ):
-            power = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-            facts.append(
-                f"{label}: FRP mediana de {power} MW."
-                if label
-                else f"A FRP mediana foi de {power} MW."
-            )
-        elif peak := series_peak(query):
-            facts.append(
-                f"{label}: {peak[1][0].lower() + peak[1][1:]}" if label else peak[1]
-            )
-    return " ".join(facts[:4])
-
-
 def chart_views(
     selected: dict[int, str], queries: list[dict], question: str, adaptive: bool
 ) -> list[dict]:
@@ -251,7 +149,7 @@ def chart_views(
                 "resumir_deteccoes",
                 "consultar_setores",
             }
-            and (top or not show_all)
+            and (top or (not show_all and not query["data"].get("charts")))
         ):
             view["limit"] = max(1, min(25, int(top[1] or top[2]))) if top else 5
     trends = [
@@ -281,9 +179,7 @@ def select_presentation(
     decision: Presentation | None,
     question: str,
     queries: list[dict],
-    fallback: str,
     *,
-    region: str | None,
     adaptive: bool = False,
 ) -> tuple[str, list[dict]]:
     question = plain(question)
@@ -291,7 +187,6 @@ def select_presentation(
     table = bool(TABLE.search(question))
     only_text = bool(TEXT_ONLY.search(question))
     only_view = bool(VIEW_ONLY.search(question)) and not only_text
-    mixed = (chart or table) and bool(MIXED.search(question)) and not only_view
     selected = {}
     for view in decision.views if decision else ():
         if view.source <= len(queries) and view.component in available_components(
@@ -322,12 +217,17 @@ def select_presentation(
             selected[source] = next(
                 (key for key in components if key != "metrics"), components[0]
             )
+    if not only_text:
+        for source, query in enumerate(queries, 1):
+            if query["tool"] == "pontos_maior_frp":
+                selected.setdefault(source, "table")
+
     if (
         adaptive
         and not only_text
         and not table
         and re.search(
-            r"\b(?:evolucao|serie|mensal|semanal|diari[ao]|por mes|mes a mes)\b",
+            r"\b(?:evolucao|serie|mensal|semanal|diari[ao]|por (?:dia|semana|mes)|mes a mes)\b",
             question,
         )
     ):
@@ -359,22 +259,20 @@ def select_presentation(
     message = decision.message.strip() if decision else ""
     if message and (ENERGY_UNIT.search(message) or not is_grounded(message, queries)):
         message = ""
-    if len(queries) == 1:
-        query = queries[0]
-        if (
-            query["tool"] == "resumir_deteccoes"
-            and (region or COUNT.search(question))
-            and not mentions_total(message, query["data"]["total_detections"])
-        ):
-            message = fallback
-        if peak := series_peak(query):
-            total, fallback = peak
-            if PEAK.search(question) and not mentions_total(message, total):
-                message = fallback
     if only_view and selected:
         message = ""
-    elif (adaptive and fallback and (message or not selected or mixed)) or (
-        not message and (not selected or mixed or only_text)
-    ):
-        message = fallback
-    return message, chart_views(selected, queries, question, adaptive)
+    views = chart_views(selected, queries, question, adaptive)
+    if charts_allowed(question):
+        represented = {source for view in views for source in (view["source"], view.get("reference"))}
+        for source, query in enumerate(queries, 1):
+            if source not in represented and query["data"].get("charts"):
+                views.append({"source": source, "title": VIEWS[query["tool"]][0], "component": "chart"})
+    else:
+        views = [
+            {**view, "show_charts": False}
+            for view in views if not only_text and view["component"] in {"metrics", "table"}
+        ]
+    if re.search(r"\b3d\b|\btridimensional\b", question) and charts_allowed(question):
+        for view in views:
+            view["chart_format"] = "3d"
+    return message, views

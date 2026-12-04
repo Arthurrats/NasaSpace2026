@@ -8,6 +8,7 @@ import pandas as pd
 from flask import abort, current_app
 
 from ..response_cache import file_revision
+from .country_boundaries import boundary_revision, within_country
 
 
 ARCHIVE_YEAR = 2025
@@ -42,7 +43,7 @@ def parquet_path(sensor: str, country: str, year: int = ARCHIVE_YEAR) -> Path:
 
 
 def dataset_revision() -> tuple:
-    return tuple(file_revision(parquet_path(sensor, country)) for sensor in FILE_PREFIX for country in COUNTRIES)
+    return (boundary_revision(), *(file_revision(parquet_path(sensor, country)) for sensor in FILE_PREFIX for country in COUNTRIES))
 
 
 def archive_partitions() -> dict[int, set[tuple[str, str]]]:
@@ -58,11 +59,11 @@ def archive_partitions() -> dict[int, set[tuple[str, str]]]:
 
 def archive_revision() -> tuple:
     paths = archive_partitions()
-    return tuple(
+    return (boundary_revision(), *(
         file_revision(parquet_path(sensor, country, year))
         for year, partitions in sorted(paths.items())
         for sensor, country in sorted(partitions)
-    )
+    ))
 
 
 def read_fire_columns(path: Path, columns: list[str]) -> pd.DataFrame:
@@ -76,17 +77,17 @@ def read_fire_columns(path: Path, columns: list[str]) -> pd.DataFrame:
 
 
 def load_file(sensor: str, country: str) -> pd.DataFrame:
-    return load_versioned_file(sensor, country, file_revision(parquet_path(sensor, country)))
+    return load_versioned_file(sensor, country, file_revision(parquet_path(sensor, country)), boundary_revision())
 
 
 @lru_cache(maxsize=24)
-def load_versioned_file(sensor: str, country: str, revision: tuple) -> pd.DataFrame:
+def load_versioned_file(sensor: str, country: str, revision: tuple, borders: tuple | None = None) -> pd.DataFrame:
     frame = read_fire_columns(Path(revision[0]), COLUMNS)
     frame["sensor"] = sensor.upper()
     frame["country"] = country
     frame["acq_date"] = pd.to_datetime(frame["acq_date"], errors="coerce", utc=True).dt.normalize()
     valid = frame["latitude"].between(-90, 90) & frame["longitude"].between(-180, 180)
-    return frame.loc[valid & frame["acq_date"].notna()]
+    return within_country(frame.loc[valid & frame["acq_date"].notna()], country, borders or boundary_revision())
 
 
 def filter_dates(frame: pd.DataFrame, start: pd.Timestamp | None, end: pd.Timestamp | None) -> pd.DataFrame:

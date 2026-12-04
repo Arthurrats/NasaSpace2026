@@ -1,5 +1,6 @@
 <script>
   import ActivityTrend from '../fire-monitoring/components/ActivityTrend.svelte';
+  import ToolCharts from './ToolCharts.svelte';
   import MetricBars from '../fire-monitoring/components/MetricBars.svelte';
   import { bars, comparisonTrend, describeQuery, formatNumber, metrics, table } from './presentation.js';
 
@@ -11,6 +12,9 @@
   {@const reference = view.reference && result.queries[view.reference - 1]}
   {#if query}
     {@const scope = describeQuery(query)}
+    {@const charts = view.show_charts === false ? [] : [
+      ...(query.data.charts ?? []), ...(reference?.data.charts ?? [])
+    ]}
     <section class="result-panel" aria-label={view.title}>
       <header>
         <h3>{view.title}</h3>
@@ -23,13 +27,13 @@
             <div><dt>{label}</dt><dd>{value}</dd></div>
           {/each}
         </dl>
-      {:else if view.component === 'bars'}
+      {:else if view.component === 'bars' && !charts.length}
         {@const data = bars(query)}
         {@const shown = view.limit ? [...data].sort((a, b) => b.value - a.value).slice(0, view.limit) : data}
         {#if shown.length}<MetricBars data={shown} total={query.data.total_detections} />
           {#if shown.length < data.length}<p class="empty">{shown.length} maiores de {data.length} categorias.</p>{/if}
         {:else}<p class="empty">Sem registros no recorte.</p>{/if}
-      {:else if view.component === 'trend'}
+      {:else if view.component === 'trend' && (reference || !charts.length)}
         {@const series = comparisonTrend(query, reference)}
         {#if series.points.length}
           {#if series.referenceLabel}
@@ -52,8 +56,10 @@
         {:else}<p class="empty">Sem registros no recorte.</p>{/if}
       {/if}
 
+      <ToolCharts {charts} limit={view.limit} format={view.chart_format} />
+
       {#if query.tool === 'consultar_previsao'}
-        <p class="empty">Estimativa exploratória baseada no histórico.{#if view.component === 'trend' && query.data.predictions.length} A projeção aparece em linha tracejada.{/if}</p>
+        <p class="empty">Estimativa exploratória baseada no histórico.{#if (view.component === 'trend' || charts.length) && query.data.predictions.length} A projeção aparece em linha tracejada.{/if}</p>
       {/if}
       {#if query.data.pagination}
         {@const page = query.data.pagination}
@@ -62,6 +68,8 @@
     </section>
   {/if}
 {/each}
+
+<ToolCharts charts={result.source_charts ?? []} />
 
 {#if result.queries.length}
   <details class="sources">
@@ -75,7 +83,7 @@
 {/if}
 
 <style>
-  .result-panel { display: grid; gap: 10px; min-width: 0; padding-block: 5px; }
+  .result-panel { display: grid; gap: 12px; min-width: 0; padding-block: 8px; }
   header { display: grid; gap: 3px; }
   h3 { font-size: 1.3rem; }
   header p, .empty { margin: 0; color: var(--muted); font-size: .81rem; }

@@ -1,5 +1,6 @@
 from flask import abort, request
 
+from ..analysis.metrics import valid_frp
 from ..models.detection import Detection
 from ..models.pagination import Pagination
 from ..response_cache import cached_response
@@ -22,7 +23,15 @@ def pagination() -> tuple[int, int]:
 @cached_response(query_dataset_revision)
 def fires() -> tuple[dict, int]:
     limit, offset = pagination()
-    frame = query_frame().sort_values(["acq_date", "acq_time"], ascending=False)
+    order = request.args.get("order", "recent")
+    frame = query_frame()
+    if order == "frp":
+        frame = frame.assign(frp=valid_frp(frame["frp"])).dropna(subset=["frp"])
+        frame = frame.sort_values(["frp", "acq_date", "acq_time"], ascending=False, kind="stable")
+    elif order == "recent":
+        frame = frame.sort_values(["acq_date", "acq_time"], ascending=False)
+    else:
+        abort(400, description="order deve ser recent ou frp.")
     total = len(frame)
     selected = frame.iloc[offset:offset + limit] if offset < total else frame.iloc[:0]
     return {

@@ -61,8 +61,13 @@ services:
 
   ollama:
     image: ollama/ollama:0.40.18
+    gpus: all
     environment:
       OLLAMA_NO_CLOUD: "1"
+      CUDA_VISIBLE_DEVICES: "${PREVIA_OLLAMA_CUDA_DEVICES:-0}"
+      OLLAMA_LLM_LIBRARY: "${PREVIA_OLLAMA_LLM_LIBRARY:-cuda_v12}"
+      OLLAMA_FLASH_ATTENTION: "false"
+      GGML_CUDA_DISABLE_GRAPHS: "1"
     volumes:
       - ollama_models:/root/.ollama
     ports:

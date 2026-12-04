@@ -9,9 +9,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .assistant.api import assistant
-from .data import tools
 from .data.client import DatasetApi, dataset_client
-from .rag.tools import buscar_no_acervo
+from .tools.charts import with_charts
+from .tools.registry import TOOLS
 
 
 @asynccontextmanager
@@ -22,11 +22,16 @@ async def lifespan(_: FastMCP) -> AsyncIterator[DatasetApi]:
 
 mcp = FastMCP(
     "PrevIA",
-    instructions="Consulte detecções de focos de calor dos satélites MODIS e VIIRS na América do Sul e analise os dados comforme o usuário desejar.",
+    instructions=(
+        "Consulte detecções históricas de focos de calor do PrevIA. "
+        "Use filtrar_deteccoes para conferir um recorte, requisitar_deteccoes para registros, "
+        "calcular_indicadores para totais e preparar_grafico para séries ou categorias. "
+        "Para continuar uma consulta de registros, mantenha o recorte e use next_offset."
+    ),
     host=os.getenv("MCP_HOST", "127.0.0.1"),
     port=int(os.getenv("MCP_PORT", "8000")),
     stateless_http=True,
-    json_response=True,
+    json_response=False,
     lifespan=lifespan,
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -46,21 +51,8 @@ async def health(_: Request) -> JSONResponse:
 mcp.custom_route("/api/assistant", methods=["POST"])(assistant)
 
 
-for tool in (
-    tools.listar_paises,
-    tools.listar_estados,
-    buscar_no_acervo,
-    tools.consultar_deteccoes,
-    tools.resumir_deteccoes,
-    tools.consultar_serie,
-    tools.analisar_atividade,
-    tools.consultar_frp,
-    tools.comparar_recortes,
-    tools.consultar_setores,
-    tools.listar_modelos_previsao,
-    tools.consultar_previsao,
-):
-    mcp.add_tool(tool, annotations=READ_ONLY)
+for tool in TOOLS:
+    mcp.add_tool(with_charts(tool), annotations=READ_ONLY, structured_output=True)
 
 
 if __name__ == "__main__":

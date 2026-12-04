@@ -6,7 +6,7 @@ from flask import abort, request
 
 from ..analysis.metrics import valid_frp
 from ..data.archive import COUNTRIES, FILE_PREFIX, dataset_revision, filter_dates, load_file
-from ..maps.brazil_states import get_state, states_revision
+from ..maps.brazil_states import get_region, get_state, states_revision
 
 
 def requested_dates() -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
@@ -29,7 +29,7 @@ def requested_dates() -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
 
 
 def query_dataset_revision() -> tuple:
-    if request.args.get("state") is not None:
+    if "state" in request.args or "region" in request.args:
         return dataset_revision(), states_revision()
     return dataset_revision()
 
@@ -41,9 +41,12 @@ def requested_state():
 def query_frame(territory=None) -> pd.DataFrame:
     sensors, countries = map_sources()
     state = requested_state()
-    if state:
+    region = get_region(request.args.get("region"))
+    if state and region:
+        abort(400, description="Escolha uma UF ou uma região brasileira por recorte.")
+    if state or region:
         if "Brazil" not in countries:
-            abort(400, description="O filtro state exige country=brasil ou all.")
+            abort(400, description="O filtro geográfico exige country=brasil ou all.")
         countries = ("Brazil",)
     dates = requested_dates()
     daynight = request.args.get("daynight")
@@ -67,8 +70,8 @@ def query_frame(territory=None) -> pd.DataFrame:
         frame = frame.loc[longitude & frame["latitude"].between(south, north)]
     if territory is not None and not frame.empty:
         frame = frame.loc[territory.covers(frame["longitude"], frame["latitude"])]
-    if state is not None and not frame.empty:
-        boundary = state[1]
+    boundary = state[1] if state else region
+    if boundary is not None and not frame.empty:
         west, south, east, north = boundary.bounds
         frame = frame.loc[frame["longitude"].between(west, east) & frame["latitude"].between(south, north)]
         frame = frame.loc[boundary.covers(frame["longitude"], frame["latitude"])]

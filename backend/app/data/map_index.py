@@ -6,15 +6,16 @@ import pandas as pd
 from ..analysis.metrics import valid_frp
 from ..response_cache import file_revision
 from .archive import ARCHIVE_YEAR, archive_partitions, filter_dates, parquet_path, read_fire_columns
+from .country_boundaries import boundary_revision, within_country
 
 
 @lru_cache(maxsize=24)
-def versioned_map_index(sensor: str, revision: tuple) -> pd.DataFrame:
+def versioned_map_index(sensor: str, country: str, revision: tuple, borders: tuple) -> pd.DataFrame:
     frame = read_fire_columns(Path(revision[0]), ["longitude", "latitude", "confidence", "acq_date", "frp", "daynight"])
     valid = frame["longitude"].between(-180, 180) & frame["latitude"].between(-90, 90)
     frame["acq_date"] = pd.to_datetime(frame["acq_date"], errors="coerce", utc=True).dt.normalize()
     valid &= frame["acq_date"].notna()
-    points = frame.loc[valid].copy()
+    points = within_country(frame.loc[valid], country, borders).copy()
     points["frp"] = valid_frp(points["frp"])
     points["night"] = points.pop("daynight").astype("string").str.strip().str.upper().eq("N").fillna(False)
     if sensor == "viirs":
@@ -72,7 +73,7 @@ def observations_in_window(sources, bounds, date_range, clip=None, territory=Non
         if south > north or not spans:
             return
     for kind, country, year, revision in sources:
-        points = versioned_map_index(kind, revision)
+        points = versioned_map_index(kind, country, revision, boundary_revision())
         for left, right in spans:
             chunk = filter_dates(map_slice(points, left, south, right, north), *date_range)
             if territory is not None and not chunk.empty:

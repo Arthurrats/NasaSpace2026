@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from flask import abort
+from shapely import union_all
 from shapely.geometry import shape
 
 from ..response_cache import file_revision
@@ -37,3 +38,26 @@ def get_state(code: str | None) -> tuple[dict, Territory] | None:
     if code is None:
         return None
     return _state(code.strip().upper(), states_revision())
+
+
+REGIONS = {
+    "norte": ("AC", "AM", "AP", "PA", "RO", "RR", "TO"),
+    "nordeste": ("AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"),
+    "centro-oeste": ("DF", "GO", "MS", "MT"),
+    "sudeste": ("ES", "MG", "RJ", "SP"),
+    "sul": ("PR", "RS", "SC"),
+}
+
+
+@lru_cache(maxsize=5)
+def _region(name: str, revision: tuple) -> Territory:
+    features = _features(revision)
+    return Territory(union_all([shape(features[code]["geometry"]) for code in REGIONS[name]]))
+
+
+def get_region(name: str | None) -> Territory | None:
+    if name is None:
+        return None
+    if name not in REGIONS:
+        abort(400, description="Região brasileira indisponível.")
+    return _region(name, states_revision())

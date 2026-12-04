@@ -22,11 +22,13 @@ mcp_server/
     │   ├── query_plan.py       # Planejamento de consultas e perguntas de seguimento
     │   ├── query_types.py      # Parâmetros estruturados e contexto de conversa
     │   ├── presentation.py     # Validação do texto e das visualizações escolhidos pelo modelo
-    │   └── retrieval.py        # Filtros semânticos e validação das citações
+    │   ├── retrieval.py        # Filtros semânticos e validação das citações
+    │   └── validation.py       # Validação da solicitação antes de conectar aos serviços
     ├── data/
     │   ├── client.py           # Adaptador GET para a API Flask
     │   ├── filters.py          # Tipos de filtros compartilhados
     │   ├── calendar.py         # Meses e intervalos usados nas consultas e no índice
+    │   ├── observations.py     # Filtros, lotes de registros, indicadores e gráficos
     │   └── tools.py            # Ferramentas de consulta estruturada
     └── rag/
         ├── index.py            # Embeddings, busca e acesso ao Qdrant
@@ -74,6 +76,11 @@ O Compose define `PREVIA_BACKEND_URL`, `PREVIA_OLLAMA_URL` e `PREVIA_QDRANT_URL`
 | --- | --- | --- |
 | `listar_paises` | IDs, nomes e códigos ISO dos países. | `GET /api/countries` |
 | `listar_estados` | Siglas das unidades federativas brasileiras e ano do acervo. | `GET /api/states` |
+| `validar_solicitacao` | Verifica a solicitação em texto e, quando fornecido, o `recorte`. Retorna `allowed` e o motivo da recusa, quando houver. | Validação local e catálogos |
+| `filtrar_deteccoes` | Confere e normaliza `recorte`. Retorna `filters` para reutilizar nas consultas. | `GET /api/states` e `GET /api/countries` |
+| `requisitar_deteccoes` | Retorna até 200 registros por chamada, em lotes internos de até 50. Continue com `pagination.next_offset`. | `GET /api/fires` |
+| `calcular_indicadores` | Retorna contagem, FRP acumulada em MW, dia de pico e agrupamento opcional por `group_by` para o recorte completo. | `GET /api/summary` |
+| `preparar_grafico` | Prepara pontos de uma série por `period` ou barras por `group_by`, com a unidade e a métrica `detections` ou `frp_mw`. | `GET /api/summary` |
 | `consultar_deteccoes` | Recorte observado e paginação. Retorna data, coordenadas, sensor, satélite e potência radiativa do fogo (FRP) em MW. | `GET /api/fires` |
 | `resumir_deteccoes` | Recorte observado e `group_by` opcional. Retorna total, FRP e dia de pico. | `GET /api/summary` |
 | `consultar_serie` | Recorte observado, `period` e paginação. Retorna a série diária, semanal ou mensal. | `GET /api/summary` |
@@ -85,16 +92,20 @@ O Compose define `PREVIA_BACKEND_URL`, `PREVIA_OLLAMA_URL` e `PREVIA_QDRANT_URL`
 | `consultar_previsao` | País, sensor, ano, área, `model` e `horizon`. Retorna projeção exploratória e histórico de referência. | `GET /api/forecast` |
 | `buscar_no_acervo` | `query` e filtros opcionais `country`, `sensor`, `year`, `month` e `limit`. Retorna trechos por similaridade e links para as fontes. | Índice Qdrant com fontes em `GET /api/activity` |
 
-Um recorte observado aceita `country`, `state`, `sensor`, `start_date`, `end_date`, `bbox`, `daynight` e `min_frp_mw`. Use IDs como `brasil`, UFs como `CE` e sensores `modis`, `viirs` ou `all`. As datas em `AAAA-MM-DD` são inclusivas. A caixa `bbox` usa `oeste,sul,leste,norte` em graus, e o turno aceita `day` ou `night`. Para registros e séries, avance a paginação com `offset` e use `limit` entre `1` e `25`.
+Um recorte observado aceita `country`, `state`, `sensor`, `start_date`, `end_date`, `bbox`, `daynight` e `min_frp_mw`. Use IDs como `brasil`, UFs como `CE` e sensores `modis`, `viirs` ou `all`. As datas em `AAAA-MM-DD` são inclusivas. A caixa `bbox` usa `oeste,sul,leste,norte` em graus, e o turno aceita `day` ou `night`.
 
-Por exemplo, uma chamada a `resumir_deteccoes` pode agrupar por sensor no Ceará em fevereiro de 2025.
+As novas ferramentas aceitam esses filtros em `recorte` e preenchem as datas omitidas com o intervalo disponível. Para continuar uma listagem, mantenha o recorte e passe `pagination.next_offset` como `offset`. O valor `null` indica o fim. Os indicadores e gráficos usam os agregados de todo o recorte. `preparar_grafico` retorna até 366 pontos por chamada, o suficiente para uma série diária de um ano. Barras de FRP aceitam agrupamento por país ou sensor. As ferramentas `consultar_deteccoes` e `consultar_serie` também aceitam `offset` e `limit` entre `1` e `25`.
+
+Uma chamada a `calcular_indicadores` pode agrupar por sensor no Ceará em fevereiro de 2025.
 
 ```json
 {
-  "country": "brasil",
-  "state": "CE",
-  "start_date": "2025-02-01",
-  "end_date": "2025-02-28",
+  "recorte": {
+    "country": "brasil",
+    "state": "CE",
+    "start_date": "2025-02-01",
+    "end_date": "2025-02-28"
+  },
   "group_by": "sensor"
 }
 ```
@@ -132,7 +143,11 @@ Falhas de execução retornam `503` ou `504` no formato JSON comum. No NDJSON, c
 
 Na interface, escreva o recorte na conversa, como em “Mostre um gráfico mensal de detecções MODIS no Ceará em 2025”. Uma consulta pode ser seguida de “E no Chile?”, “E com VIIRS?”, “E em março?” ou “Próxima página”. O modelo escolhe texto, uma visualização ou ambos. O servidor valida essa escolha e o navegador monta gráficos, tabelas ou indicadores Svelte com os dados da consulta. O painel **Atividade da consulta** mostra as etapas e os parâmetros aplicados. O navegador salva histórico, títulos e conversas fixadas.
 
-Para perguntas compostas, o assistente valida um plano com o modelo e reaproveita os resultados entre etapas. Por exemplo, “Faça um ranking de detecções por país e mostre a evolução mensal do líder” consulta o ranking antes de buscar a série do país retornado. Ao comparar dois recortes com períodos alinhados, as séries aparecem no mesmo gráfico. Rankings mostram até cinco categorias por padrão e identificam o total de categorias. O `context` retornado pelo servidor identifica o recorte a reutilizar em perguntas de seguimento quando ele é inequívoco.
+Antes de conectar aos serviços, o assistente valida o texto e detecta padrões conhecidos de tentativa de sobrescrever instruções ou acessar recursos privados. Cada ferramenta de dados valida seu próprio recorte e usa apenas rotas de leitura configuradas pelo servidor. Para contagens, registros, séries e comparações com recortes reconhecidos, a aplicação executa as etapas diretamente. O Ollama pode propor etapas na análise exploratória e ajudar a apresentar os resultados. Quando ele fica indisponível após a consulta, a interface apresenta os dados recuperados.
+
+“Faça um ranking de detecções por país e mostre a evolução mensal do líder” consulta o ranking antes de buscar a série do país retornado. Ao comparar dois recortes com períodos alinhados, as séries aparecem no mesmo gráfico. Rankings mostram até cinco categorias por padrão e identificam o total de categorias. O `context` retornado pelo servidor identifica o recorte a reutilizar em perguntas de seguimento quando ele é inequívoco.
+
+Quando o usuário pergunta pelos pontos de incêndio e informa o local ou o período na mensagem seguinte, o assistente reaproveita o pedido anterior. A resposta “do Brasil entre setembro e outubro” consulta de 1º de setembro a 31 de outubro do ano do acervo. O servidor monta a tabela e a contagem da consulta de pontos e usa o ano do acervo quando o usuário omite o ano.
 
 ## RAG e manutenção do índice
 

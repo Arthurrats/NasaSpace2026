@@ -2,13 +2,27 @@
   import { Activity, Check, ChevronDown, CircleAlert, CircleDot } from '@lucide/svelte';
 
   let { events = [], live = false } = $props();
+  const steps = $derived.by(() => {
+    const rows = new Map();
+    const open = new Map();
+    for (const [index, event] of events.entries()) {
+      if (!event.stage || !event.status || event.phase === 'plan_ready') continue;
+      const key = event.step_id ?? (event.status === 'running' ? index : open.get(event.stage) ?? index);
+      if (event.status === 'running') open.set(event.stage, key);
+      else open.delete(event.stage);
+      const before = rows.get(key);
+      rows.set(key, { ...event, key, label: before?.label ?? event.label });
+    }
+    return [...rows.values()];
+  });
+  const latest = $derived(steps.at(-1));
   const elapsed = $derived(events.at(-1)?.elapsed_ms);
   const current = $derived(events.at(-1)?.label ?? 'Enviando a pergunta…');
   const format = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 </script>
 
 {#if live || events.length}
-  <details class="activity-log" class:live>
+  <details class="activity-log" class:live open={Boolean(steps.length)}>
     <summary>
       {#if live}
         <span class="working" aria-hidden="true"></span>
@@ -22,14 +36,16 @@
     </summary>
     <ol aria-label="Etapas executadas">
       {#if !events.length}<li><CircleDot size={15} aria-hidden="true" /><span>{current}</span></li>{/if}
-      {#each events as event, index (index)}
+      {#each steps as event (event.key)}
         <li>
-          {#if event.phase.endsWith('error')}<CircleAlert size={15} class="activity-error" aria-hidden="true" />
-          {:else if event.phase === 'tool_done' || event.phase === 'completed'}
+          {#if event.status === 'error' || event.status === 'skipped'}<CircleAlert size={15} class="activity-error" aria-hidden="true" />
+          {:else if event.status === 'done' || event.phase === 'tool_done' || event.phase === 'completed'}
             <Check size={15} class="activity-ok" aria-hidden="true" />
+          {:else if live && event.status === 'running'}<span class="working" aria-hidden="true"></span>
           {:else}<CircleDot size={15} aria-hidden="true" />{/if}
           <div>
             <span>{event.label}</span>
+            {#if event.detail && event.detail !== event.label}<span>{event.detail}</span>{/if}
             {#if event.method || event.tool || event.model}
               <small>{[event.method, event.tool, event.model].filter(Boolean).join(' · ')}</small>
             {/if}
@@ -41,7 +57,7 @@
       {/each}
     </ol>
   </details>
-  {#if live}<p class="sr-only" role="status">{current}</p>{/if}
+  {#if live}<p class="sr-only" role="status">{current}{latest ? ' · ' + latest.detail : ''}</p>{/if}
 {/if}
 
 <style>

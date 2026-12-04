@@ -41,11 +41,12 @@ export function newConversation(question) {
 
 const operations = {
   consultar_deteccoes: ['detections', 'limit', 'offset'],
+  pontos_maior_frp: ['hotspots', 'limit', 'offset'],
   resumir_deteccoes: ['summary', 'group_by'],
   consultar_serie: ['series', 'period', 'limit', 'offset'],
   consultar_frp: ['power'],
 };
-const scopeKeys = ['country', 'state', 'sensor', 'start_date', 'end_date', 'bbox', 'daynight', 'min_frp_mw'];
+const scopeKeys = ['country', 'state', 'region', 'sensor', 'start_date', 'end_date', 'bbox', 'daynight', 'min_frp_mw'];
 
 function lastQueryContext(messages) {
   const result = messages.findLast(message => message.result?.queries.length || message.result?.sources?.length)?.result;
